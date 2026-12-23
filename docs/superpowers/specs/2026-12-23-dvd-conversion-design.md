@@ -22,7 +22,9 @@ jeden běžný soubor, který si uloží nebo nahraje na YouTube.
 - `DvdStructure` čte tabulky IFO (při poškození zálohu BUP) a zjistí, které sektory VOB patří ke kterému záznamu.
   Aplikace to dělá sama, protože FFmpeg z Homebrew nemá podporu DVD.
 - `DiscImage` nejdřív uloží sektory na disk (`*.dvdpart`) spolu se seznamem chybějících míst (`*.dvdmap`). FFmpeg z nich pak vytvoří MKV.
-- Poškozené místo se rychle přeskočí a zkouší se znovu až nakonec, nejvýš 10 minut. Zrušení ani chyba přečtená data nesmaže a další kopírování čte jen to, co chybí. Po úplné kopii se pomocné soubory smažou.
+- Na prvním poškozeném místě se okno zeptá, jak dlouho ho zkoušet, o kolik skočit dál a jak dlouho se nakonec vracet (výchozí: jeden pokus, automatický skok, 10 minut). Bez odpovědi pokračuje kopírování po 30 s samo. Nastavení jde měnit i během kopírování.
+- Z mechaniky se čte mimo mezipaměť Windows, která by poškozený blok zkoušela po 4 kB celé minuty. Když nejdou přečíst ani místa, která už přečtená byla, kopírování skončí s radou zkusit jinou mechaniku.
+- Poškozené místo se přeskočí a zkouší se znovu až nakonec. Zrušení ani chyba přečtená data nesmaže a další kopírování čte jen to, co chybí. Po úplné kopii se pomocné soubory smažou.
 - Kopie je MKV s původním MPEG-2 obrazem a zvukem. Jen nekomprimovaný zvuk DVD se přebalí, také beze ztráty.
 - Přehrávač pouští kopii stejnými filtry jako export, jen v menším rozlišení. Zvuk hraje SDL3.
 - Výstup vzniká jako `*.part.*` a přejmenuje se až po úspěchu. Existující soubor se nikdy nepřepíše.

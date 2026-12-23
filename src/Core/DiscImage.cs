@@ -6,7 +6,29 @@ namespace CameraVideoManager.Core;
 /// <param name="Read">Sectors that are safely on the hard disk.</param>
 /// <param name="Damaged">Sectors that were tried and are still missing.</param>
 /// <param name="Returning">True when the good parts are done and the reader is back at the damaged places.</param>
-public sealed record ReadProgress(long Read, long Total, long Damaged, bool Returning);
+/// <param name="Waiting">True while the reader keeps trying a damaged place in the first pass.</param>
+public sealed record ReadProgress(long Read, long Total, long Damaged, bool Returning, bool Waiting = false);
+
+/// <summary>How to deal with places the drive cannot read. Values are applied from the next read on.</summary>
+/// <param name="WaitSeconds">How long to keep trying one place before going on. 0 means one attempt.</param>
+/// <param name="SkipSeconds">How much video to jump over. 0 starts small and doubles the jump while the errors go on.</param>
+/// <param name="RepairMinutes">How long to return to the missing places after the rest is done.</param>
+public sealed record DamageOptions(int WaitSeconds = 0, int SkipSeconds = 0, int RepairMinutes = 10);
+
+/// <summary>Lets the user decide while the copy is running.</summary>
+public sealed class DamageControl
+{
+    private volatile DamageOptions _options = new();
+    internal bool Asked;
+
+    public DamageOptions Options { get => _options; set => _options = value; }
+
+    /// <summary>Called on the reading thread at the first damaged place of a copy. The reading waits for the return.</summary>
+    public Action<CancellationToken>? OnDamage { get; init; }
+
+    /// <summary>Called when the time for repairs is over and this many seconds of video are missing. True tries again.</summary>
+    public Func<double, CancellationToken, bool>? TryAgain { get; init; }
+}
 
 /// <summary>
 /// The data of one recording on the hard disk, together with a list of what is still missing.
@@ -21,9 +43,11 @@ public sealed class DiscImage : IDisposable
     private sealed record Map(string Key, long Total, List<SectorRange> Missing);
 
     private readonly string _mapPath, _key;
+    private readonly double _sectorsPerSecond;
     private readonly FileStream _data;
     private readonly List<SectorRange> _missing;
-    private readonly byte[] _buffer = new byte[Chunk * VobReader.Sector];
+    private readonly Memory<byte> _buffer = Aligned(Chunk * VobReader.Sector), _probe = Aligned(VobReader.Sector);
+    private int _failures;
     private readonly Stopwatch _sinceSave = Stopwatch.StartNew();
 
     public string DataPath { get; }
@@ -31,8 +55,9 @@ public sealed class DiscImage : IDisposable
     public IReadOnlyList<SectorRange> Missing => _missing;
     public long MissingSectors => _missing.Sum(m => m.Last - m.First + 1);
 
-    private DiscImage(string dataPath, string mapPath, Map map)
+    private DiscImage(string dataPath, string mapPath, Map map, DvdTitle title)
     {
+        _sectorsPerSecond = Math.Max(1, map.Total / Math.Max(1, title.Duration.TotalSeconds));
         (DataPath, _mapPath, _key, Total, _missing) = (dataPath, mapPath, map.Key, map.Total, map.Missing);
         _data = new FileStream(dataPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, 1);
     }
@@ -49,7 +74,7 @@ public sealed class DiscImage : IDisposable
                 var data = Path.ChangeExtension(path, ".dvdpart");
                 if (JsonSerializer.Deserialize<Map>(File.ReadAllText(path)) is { Missing: not null } map
                     && map.Key == key && map.Total == total && File.Exists(data))
-                    return new DiscImage(data, path, map);
+                    return new DiscImage(data, path, map, title);
             }
             catch (JsonException) { }
         }
@@ -57,26 +82,27 @@ public sealed class DiscImage : IDisposable
         {
             var start = Path.Combine(folder, n == 1 ? name : $"{name} ({n})");
             if (!File.Exists(start + ".dvdpart") && !File.Exists(start + ".dvdmap"))
-                return new DiscImage(start + ".dvdpart", start + ".dvdmap", new Map(key, total, [new SectorRange(0, total - 1)]));
+                return new DiscImage(start + ".dvdpart", start + ".dvdmap", new Map(key, total, [new SectorRange(0, total - 1)]), title);
         }
     }
 
     /// <summary>
     /// Reads what is missing. The good parts come first: a damaged place is jumped over and tried again at the end,
-    /// for no longer than the given time. A stop request ends the reading and keeps everything read so far.
+    /// for no longer than the chosen time. A stop request ends the reading and keeps everything read so far.
     /// </summary>
-    public void Fill(VobReader disc, TimeSpan repairTime, Action<ReadProgress>? report, CancellationToken stop)
+    public void Fill(VobReader disc, DamageControl damage, Action<ReadProgress>? report, CancellationToken stop)
     {
         try
         {
             long tried = 0;
             bool returning = false;
-            void Report() => report?.Invoke(new(Total - MissingSectors, Total,
-                returning ? MissingSectors : _missing.Sum(m => Math.Max(0, Math.Min(m.Last + 1, tried) - m.First)), returning));
+            void Report(bool waiting = false) => report?.Invoke(new(Total - MissingSectors, Total,
+                returning ? MissingSectors : _missing.Sum(m => Math.Max(0, Math.Min(m.Last + 1, tried) - m.First)), returning, waiting));
 
             foreach (var gap in _missing.ToList())
             {
                 long skip = FirstSkip, good = 0;
+                Stopwatch? waiting = null;
                 for (long at = gap.First; at <= gap.Last;)
                 {
                     if (stop.IsCancellationRequested) return;
@@ -84,11 +110,27 @@ public sealed class DiscImage : IDisposable
                     if (TryRead(disc, at, count))
                     {
                         at += count;
+                        waiting = null;
                         if ((good += count) >= Recovered) skip = FirstSkip;
                     }
                     else
                     {
-                        at += skip;
+                        if (stop.IsCancellationRequested) return;
+                        if (!damage.Asked)
+                        {
+                            damage.Asked = true;
+                            damage.OnDamage?.Invoke(stop);
+                            if (stop.IsCancellationRequested) return;
+                        }
+                        waiting ??= Stopwatch.StartNew();
+                        var options = damage.Options;
+                        if (waiting.Elapsed.TotalSeconds < options.WaitSeconds)
+                        {
+                            Report(waiting: true);
+                            continue;
+                        }
+                        waiting = null;
+                        at += options.SkipSeconds > 0 ? (long)Math.Ceiling(options.SkipSeconds * _sectorsPerSecond) : skip;
                         skip = Math.Min(skip * 2, LargestSkip);
                         good = 0;
                     }
@@ -98,30 +140,40 @@ public sealed class DiscImage : IDisposable
             }
 
             returning = true;
-            var time = Stopwatch.StartNew();
-            var queue = new PriorityQueue<SectorRange, long>();
-            void Enqueue(long first, long last) { if (last - first + 1 > SmallestGap) queue.Enqueue(new(first, last), first - last); }
-            bool Continue() => !stop.IsCancellationRequested && time.Elapsed < repairTime;
-
-            // First cut the gaps from both ends, because the jumps were larger than the damage.
-            foreach (var gap in _missing.ToList())
+            while (_missing.Count > 0 && !stop.IsCancellationRequested)
             {
-                if (!Continue()) return;
-                long first = Forward(disc, gap.First, gap.Last, Continue, Report);
-                if (first > gap.Last) continue;
-                Enqueue(first, Backward(disc, first, gap.Last, Continue, Report));
-            }
-            // Then look for good islands, always in the middle of the largest gap.
-            while (queue.TryDequeue(out var gap, out _) && Continue())
-            {
-                long middle = gap.First + (gap.Last - gap.First) / 2;
-                long right = Forward(disc, middle, gap.Last, Continue, Report);
-                long left = Backward(disc, gap.First, middle - 1, Continue, Report);
-                Enqueue(gap.First, left);
-                Enqueue(right, gap.Last);
+                Repair(disc, damage, () => Report(), stop);
+                if (_missing.Count == 0 || stop.IsCancellationRequested
+                    || damage.TryAgain?.Invoke(MissingSectors / _sectorsPerSecond, stop) != true) break;
             }
         }
         finally { Save(); }
+    }
+
+    private void Repair(VobReader disc, DamageControl damage, Action report, CancellationToken stop)
+    {
+        var time = Stopwatch.StartNew();
+        var queue = new PriorityQueue<SectorRange, long>();
+        void Enqueue(long first, long last) { if (last - first + 1 > SmallestGap) queue.Enqueue(new(first, last), first - last); }
+        bool Continue() => !stop.IsCancellationRequested && time.Elapsed.TotalMinutes < damage.Options.RepairMinutes;
+
+        // First cut the gaps from both ends, because the jumps were larger than the damage.
+        foreach (var gap in _missing.ToList())
+        {
+            if (!Continue()) return;
+            long first = Forward(disc, gap.First, gap.Last, Continue, report);
+            if (first > gap.Last) continue;
+            Enqueue(first, Backward(disc, first, gap.Last, Continue, report));
+        }
+        // Then look for good islands, always in the middle of the largest gap.
+        while (queue.TryDequeue(out var gap, out _) && Continue())
+        {
+            long middle = gap.First + (gap.Last - gap.First) / 2;
+            long right = Forward(disc, middle, gap.Last, Continue, report);
+            long left = Backward(disc, gap.First, middle - 1, Continue, report);
+            Enqueue(gap.First, left);
+            Enqueue(right, gap.Last);
+        }
     }
 
     // Both start with small reads: every failed read costs several seconds, and the place is likely to be bad.
@@ -152,15 +204,42 @@ public sealed class DiscImage : IDisposable
         return last;
     }
 
+    /// <summary>Memory that starts at a multiple of 4096 and does not move, as direct reads from a drive need it.</summary>
+    private static Memory<byte> Aligned(int size)
+    {
+        var array = GC.AllocateUninitializedArray<byte>(size + 4096, pinned: true);
+        long address = (long)System.Runtime.InteropServices.Marshal.UnsafeAddrOfPinnedArrayElement(array, 0);
+        return array.AsMemory((int)((4096 - address % 4096) % 4096), size);
+    }
+
+    /// <summary>Tells a damaged place from a drive that stopped reading, by returning to places that were good before.</summary>
+    private bool DriveStillReads(VobReader disc)
+    {
+        long read = Total - MissingSectors;
+        if (read == 0) return true;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            long sector = Random.Shared.NextInt64(read);
+            foreach (var gap in _missing) { if (gap.First > sector) break; sector += gap.Last - gap.First + 1; }
+            try { disc.Read(sector, _probe.Span); return true; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        return false;
+    }
+
     private bool TryRead(VobReader disc, long first, int count)
     {
-        var buffer = _buffer.AsSpan(0, count * VobReader.Sector);
+        var buffer = _buffer.Span[..(count * VobReader.Sector)];
         try { disc.Read(first, buffer); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            if (!disc.DiscIsThere()) throw new DvdException("DVD není v mechanice nebo přestalo být dostupné.");
+            if (!disc.DiscIsThere()) throw new DvdException("DVD není v mechanice nebo přestalo být dostupné. Přečtená data zůstala na disku a příště se na ně naváže.");
+            if (++_failures % 4 == 0 && !DriveStillReads(disc))
+                throw new DvdException("Mechanika přestala číst i místa, která předtím přečetla. Vyndej disk, otři ho a vlož znovu, nebo zkus jinou mechaniku. "
+                    + "Přečtená data zůstala na disku, další kopírování na ně naváže.");
             return false;
         }
+        _failures = 0;
         _data.Position = first * VobReader.Sector;
         _data.Write(buffer);
         MarkRead(first, first + count - 1);
@@ -201,8 +280,8 @@ public sealed class DiscImage : IDisposable
                 ct.ThrowIfCancellationRequested();
                 int size = (int)Math.Min(Chunk, gap.First - at) * VobReader.Sector;
                 _data.Position = at * VobReader.Sector;
-                await _data.ReadExactlyAsync(_buffer.AsMemory(0, size), ct);
-                await write(_buffer.AsMemory(0, size));
+                await _data.ReadExactlyAsync(_buffer[..size], ct);
+                await write(_buffer[..size]);
                 at += size / VobReader.Sector;
             }
             at = gap.Last + 1;

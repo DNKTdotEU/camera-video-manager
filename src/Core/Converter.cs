@@ -6,15 +6,13 @@ public sealed record ConversionProgress(double Fraction, TimeSpan? Remaining, st
 {
     /// <summary>True while a copy can be finished from what has been read.</summary>
     public bool CanFinish { get; init; }
+    public bool Damaged { get; init; }
 }
 public sealed record ConversionResult(IReadOnlyList<string> Files, IReadOnlyList<string> Warnings);
 
 /// <summary>Copies recordings from a DVD to the disk and exports the copies as MP4 files.</summary>
 public sealed class Converter(Ffmpeg ffmpeg)
 {
-    /// <summary>After this time the copy stops returning to damaged places. The missing parts can be read again later.</summary>
-    public static readonly TimeSpan RepairTime = TimeSpan.FromMinutes(10);
-
     internal Func<DvdSource, DvdTitle, VobReader> OpenDisc { get; init; } = (s, t) => new VobReader(s.VideoTsPath, t.TitleSet, t.Ranges);
 
     /// <summary>
@@ -23,9 +21,10 @@ public sealed class Converter(Ffmpeg ffmpeg)
     /// </summary>
     /// <param name="finish">Ends the reading early and makes the copy from what was read.</param>
     public async Task<ConversionResult> CopyAsync(DvdSource source, IReadOnlyList<DvdTitle> titles, string folder,
-        IProgress<ConversionProgress>? progress, CancellationToken ct, CancellationToken finish = default)
+        IProgress<ConversionProgress>? progress, CancellationToken ct, CancellationToken finish = default, DamageControl? damage = null)
     {
         if (titles.Count == 0) throw new DvdException("Vyber aspoň jeden záznam.");
+        damage ??= new DamageControl();
         using var work = new WorkFolder(folder);
         var files = new List<string>();
         var warnings = new List<string>();
@@ -44,14 +43,14 @@ public sealed class Converter(Ffmpeg ffmpeg)
                     using var disc = OpenDisc(source, title);
                     long before = image.Total - image.MissingSectors;
                     var clock = System.Diagnostics.Stopwatch.StartNew();
-                    image.Fill(disc, RepairTime, p =>
+                    image.Fill(disc, damage, p =>
                     {
                         double speed = (p.Read - before) / Math.Max(0.1, clock.Elapsed.TotalSeconds);
                         long left = p.Total - p.Read - p.Damaged;
-                        var damage = p.Damaged > 0 ? $", poškozeno {Megabytes(p.Damaged):0.0} MB" : "";
+                        var damaged = p.Damaged > 0 ? $", poškozeno {Megabytes(p.Damaged):0.0} MB" : "";
                         progress?.Report(new((double)p.Read / p.Total,
                             !p.Returning && clock.Elapsed.TotalSeconds > 5 && speed > 1 ? TimeSpan.FromSeconds(left / speed) : null,
-                            (p.Returning ? "Zkouším znovu poškozená místa" : "Kopíruji z DVD") + suffix + damage) { CanFinish = p.Read > 0 });
+                            (p.Returning ? "Zkouším znovu poškozená místa" : p.Waiting ? "Zkouším poškozené místo" : "Kopíruji z DVD") + suffix + damaged) { CanFinish = p.Read > 0, Damaged = p.Damaged > 0 || p.Waiting });
                     }, stop.Token);
                 }, CancellationToken.None);
             ct.ThrowIfCancellationRequested();

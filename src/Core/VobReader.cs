@@ -5,7 +5,10 @@ public class VobReader : IDisposable
 {
     public const int Sector = DvdStructure.SectorSize;
 
-    private readonly List<(Stream Stream, long First, long Count)> _files = [];
+    /// <summary>Opened only when its data is needed. Opening alone reads both ends of a file, which on a damaged disc can take a minute.</summary>
+    private sealed record Part(Lazy<Stream> Stream, long First, long Count);
+
+    private readonly List<Part> _files = [];
     private readonly IReadOnlyList<SectorRange> _ranges;
     private readonly string? _folder;
 
@@ -14,17 +17,26 @@ public class VobReader : IDisposable
         _folder = videoTs;
         _ranges = ranges;
         for (int i = 1; i <= 9 && DvdStructure.FindFile(videoTs, $"VTS_{titleSet:00}_{i}.VOB") is { } path; i++)
-            Add(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1));
+            Add(() => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, Direct(path)), new FileInfo(path).Length);
     }
 
     internal VobReader(IEnumerable<Stream> streams, IReadOnlyList<SectorRange> ranges)
     {
         _ranges = ranges;
-        foreach (var s in streams) Add(s);
+        foreach (var s in streams) Add(() => s, s.Length);
     }
 
-    private void Add(Stream stream) =>
-        _files.Add((stream, _files.Count == 0 ? 0 : _files[^1].First + _files[^1].Count, stream.Length / Sector));
+    /// <summary>
+    /// Goes around the Windows file cache on a DVD drive. After an error the cache repeats the read in 4 kB pieces
+    /// and each takes seconds, so one bad block could last many minutes. Buffers must then be aligned to a sector.
+    /// </summary>
+    private static FileOptions Direct(string path) =>
+        OperatingSystem.IsWindows() && Path.GetPathRoot(Path.GetFullPath(path)) is { Length: 3 } root && new DriveInfo(root).DriveType == DriveType.CDRom
+            ? (FileOptions)0x20000000 : FileOptions.None;
+
+    // PublicationOnly: a failed attempt to open is not remembered.
+    private void Add(Func<Stream> open, long length) =>
+        _files.Add(new(new(open, LazyThreadSafetyMode.PublicationOnly), _files.Count == 0 ? 0 : _files[^1].First + _files[^1].Count, length / Sector));
 
     /// <summary>Reads whole sectors. The request may cross files and ranges. Throws IOException when any part fails.</summary>
     public virtual void Read(long position, Span<byte> buffer)
@@ -37,10 +49,11 @@ public class VobReader : IDisposable
             if (r == _ranges.Count) throw new IOException("Outside the recording.");
             long sector = _ranges[r].First + inRange;
             var file = _files.FirstOrDefault(f => sector >= f.First && sector < f.First + f.Count);
-            if (file.Stream is null) throw new IOException("Outside the files.");
+            if (file is null) throw new IOException("Outside the files.");
             int count = (int)Math.Min(buffer.Length / Sector, Math.Min(_ranges[r].Last - sector + 1, file.First + file.Count - sector));
-            file.Stream.Position = (sector - file.First) * Sector;
-            file.Stream.ReadExactly(buffer[..(count * Sector)]);
+            var stream = file.Stream.Value;
+            stream.Position = (sector - file.First) * Sector;
+            stream.ReadExactly(buffer[..(count * Sector)]);
             buffer = buffer[(count * Sector)..];
             position += count;
         }
@@ -53,5 +66,5 @@ public class VobReader : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    public void Dispose() { foreach (var f in _files) f.Stream.Dispose(); GC.SuppressFinalize(this); }
+    public void Dispose() { foreach (var f in _files) if (f.Stream.IsValueCreated) f.Stream.Value.Dispose(); GC.SuppressFinalize(this); }
 }

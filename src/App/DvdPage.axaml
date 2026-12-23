@@ -83,16 +83,15 @@
                 <Button x:Name="ExportButton" Grid.Column="1" Content="Převést na MP4" Classes="accent" IsEnabled="False" />
               </Grid>
             </StackPanel>
-            <Grid x:Name="ProgressPanel" ColumnDefinitions="*,Auto" IsVisible="False">
-              <StackPanel Spacing="8" VerticalAlignment="Center">
-                <TextBlock x:Name="ProgressText" />
-                <ProgressBar x:Name="Bar" Maximum="1" />
-              </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" Margin="16,0,0,0">
+            <StackPanel x:Name="ProgressPanel" Spacing="8" IsVisible="False">
+              <TextBlock x:Name="ProgressText" TextWrapping="Wrap" />
+              <ProgressBar x:Name="Bar" Maximum="1" />
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button x:Name="DamageButton" Content="Poškozená místa…" IsVisible="False" />
                 <Button x:Name="FinishButton" Content="Dokončit s tím, co je" IsVisible="False" />
                 <Button x:Name="CancelButton" Content="Zrušit" />
               </StackPanel>
-            </Grid>
+            </StackPanel>
             <Grid x:Name="ResultPanel" ColumnDefinitions="*,Auto" IsVisible="False">
               <TextBlock x:Name="ResultText" TextWrapping="Wrap" VerticalAlignment="Center" />
               <Button x:Name="ShowButton" Grid.Column="1" Content="Ukázat ve složce" Margin="16,0,0,0" />

@@ -40,12 +40,14 @@ internal static partial class Desktop
 
 internal sealed record Settings(string Copies, string Output)
 {
+    public Core.DamageOptions Damage { get; init; } = new();
+
     private static string File => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CameraVideoManager", "settings.json");
 
     public static Settings Load()
     {
-        try { if (JsonSerializer.Deserialize<Settings>(System.IO.File.ReadAllText(File)) is { Copies: not null, Output: not null } s) return s; }
+        try { if (JsonSerializer.Deserialize<Settings>(System.IO.File.ReadAllText(File)) is { Copies: not null, Output: not null } s) return s.Damage is null ? s with { Damage = new() } : s; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
         // Not the Windows video library: it is often inside OneDrive, and these files are too large to sync without asking.
         var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),

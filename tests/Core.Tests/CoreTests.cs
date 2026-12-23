@@ -91,7 +91,7 @@ public sealed class CoreTests : IDisposable
     private sealed class TestDisc(params (long First, long Last)[] bad) : VobReader([], [])
     {
         public int Failures, Reads;
-        public bool Removed;
+        public bool Removed, Healed, Stuck;
         public Action? OnRead;
 
         public override void Read(long position, Span<byte> buffer)
@@ -99,8 +99,8 @@ public sealed class CoreTests : IDisposable
             Reads++;
             OnRead?.Invoke();
             long last = position + buffer.Length / Sector - 1;
-            if (Removed || bad.Any(b => b.First <= last && b.Last >= position)) { Failures++; throw new IOException("CRC"); }
-            for (int i = 0; i < buffer.Length; i++) buffer[i] = Value(position + i / Sector);
+            if (Removed || Stuck || !Healed && bad.Any(b => b.First <= last && b.Last >= position)) { Failures++; throw new IOException("CRC"); }
+            for (int i = 0; i < buffer.Length; i += Sector) buffer.Slice(i, Sector).Fill(Value(position + i / Sector));
         }
 
         public override bool DiscIsThere() => !Removed;
@@ -109,7 +109,7 @@ public sealed class CoreTests : IDisposable
 
     private const long Sectors = 60_000;
     private static DvdTitle DiscTitle(long first = 0) => Title() with { TitleSet = 1, Ranges = [new(first, first + Sectors - 1)] };
-    private static readonly TimeSpan Long = TimeSpan.FromMinutes(1);
+    private static DamageControl Long => new();
 
     private static async Task<List<byte>> Content(DiscImage image)
     {
@@ -147,7 +147,7 @@ public sealed class CoreTests : IDisposable
         var disc = new TestDisc((10_000, 13_999));
         using var image = DiscImage.Open(_dir, "a", DiscTitle());
         var states = new List<ReadProgress>();
-        image.Fill(disc, TimeSpan.Zero, states.Add, default); // no time for repairs
+        image.Fill(disc, new DamageControl { Options = new(RepairMinutes: 0) }, states.Add, default); // no time for repairs
         Assert.True(image.Missing.All(m => m.First >= 9_900 && m.Last < 30_000));
         Assert.DoesNotContain(states, s => s.Returning);
         Assert.Equal(image.MissingSectors, states[^1].Damaged);
@@ -182,6 +182,56 @@ public sealed class CoreTests : IDisposable
         }
         using var last = DiscImage.Open(_dir, "a", DiscTitle());
         Assert.Equal(Sectors - 59 * 256, last.MissingSectors);
+    }
+
+    [Fact]
+    public void User_chooses_the_jump_and_is_asked_once()
+    {
+        int asked = 0;
+        DamageControl control = null!;
+        control = new DamageControl { OnDamage = _ => { asked++; control.Options = new(SkipSeconds: 10, RepairMinutes: 0); } };
+        using var image = DiscImage.Open(_dir, "a", DiscTitle() with { Duration = TimeSpan.FromSeconds(600) }); // 100 sectors a second
+        image.Fill(new TestDisc((10_000, 10_003), (30_000, 30_003)), control, null, default);
+        Assert.Equal(1, asked);
+        Assert.Equal([new SectorRange(9_984, 10_983), new SectorRange(29_928, 30_927)], image.Missing);
+    }
+
+    [Fact]
+    public void Waiting_gives_a_bad_place_more_attempts()
+    {
+        var disc = new TestDisc((0, 3));
+        using var stop = new CancellationTokenSource();
+        disc.OnRead = () => { if (disc.Reads == 20) stop.Cancel(); };
+        using var image = DiscImage.Open(_dir, "a", DiscTitle());
+        var states = new List<ReadProgress>();
+        image.Fill(disc, new DamageControl { Options = new(WaitSeconds: 60) }, states.Add, stop.Token);
+        Assert.All(states, s => Assert.True(s.Waiting));
+        Assert.NotEmpty(states);
+        Assert.Equal(20, disc.Failures); // all at the same place, without a jump
+    }
+
+    [Fact]
+    public void Drive_that_stopped_reading_is_not_taken_for_damage()
+    {
+        var disc = new TestDisc((20_000, Sectors));
+        disc.OnRead = () => { if (disc.Failures > 0) disc.Stuck = true; };
+        using (var image = DiscImage.Open(_dir, "a", DiscTitle()))
+            Assert.Contains("přestala číst", Assert.Throws<DvdException>(() => image.Fill(disc, Long, null, default)).Message);
+        Assert.True(disc.Failures < 10);
+        using var kept = DiscImage.Open(_dir, "a", DiscTitle());
+        Assert.InRange(kept.MissingSectors, 40_000, 40_256);
+    }
+
+    [Fact]
+    public void Missing_places_are_tried_again_on_request()
+    {
+        var bad = new TestDisc((30_000, 33_999));
+        int asked = 0;
+        var control = new DamageControl { TryAgain = (seconds, _) => { Assert.InRange(seconds, 1, 1000); bad.Healed = ++asked == 2; return asked < 5; } };
+        using var image = DiscImage.Open(_dir, "a", DiscTitle());
+        image.Fill(bad, control, null, default);
+        Assert.Equal(2, asked);
+        Assert.Empty(image.Missing);
     }
 
     [Fact]

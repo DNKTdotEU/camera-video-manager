@@ -24,6 +24,7 @@ public sealed partial class DvdPage : UserControl
     private string _suggestedName = "";
     private CancellationTokenSource? _work;
     private CancellationTokenSource _finish = new();
+    private DamageControl? _damage;
     private Task _job = Task.CompletedTask;
     private string? _result;
 
@@ -63,6 +64,13 @@ public sealed partial class DvdPage : UserControl
             FinishButton.IsEnabled = false;
             ProgressText.Text = "Dokončuji. Mechanika může ještě chvíli zkoušet poslední místo…";
             _finish.Cancel();
+        };
+        DamageButton.Click += async (_, _) =>
+        {
+            if (_damage is not { } damage || TopLevel.GetTopLevel(this) is not Window owner) return;
+            DamageButton.IsEnabled = false;
+            if (await DamageDialog.ChangeAsync(owner, damage.Options, _work!.Token) is { } options) UseDamage(damage, options);
+            DamageButton.IsEnabled = true;
         };
         ShowButton.Click += (_, _) => { if (_result is not null) Desktop.ShowFile(_result); };
         Drives.DropDownOpened += async (_, _) => await RefreshDrivesAsync();
@@ -259,9 +267,30 @@ public sealed partial class DvdPage : UserControl
 
     private async Task<ConversionResult> CopyAsync(IProgress<ConversionProgress> progress, CancellationToken ct)
     {
-        var result = await new Converter(_ffmpeg!).CopyAsync(_source!, CheckedTitles(), _settings.Copies, progress, ct, _finish.Token);
+        DamageControl damage = null!;
+        damage = _damage = new DamageControl
+        {
+            Options = _settings.Damage,
+            OnDamage = stop => Ask(owner => DamageDialog.FoundAsync(owner, damage.Options, stop), damage),
+            TryAgain = (seconds, stop) => Ask(owner => DamageDialog.TryAgainAsync(owner, damage.Options, TimeSpan.FromSeconds(seconds), stop), damage),
+        };
+        var result = await new Converter(_ffmpeg!).CopyAsync(_source!, CheckedTitles(), _settings.Copies, progress, ct, _finish.Token, damage);
         await ReloadCopiesAsync(result.Files);
         return result;
+    }
+
+    /// <summary>Shows a dialog from the reading thread and waits for it. Returns false when it was left without an answer.</summary>
+    private bool Ask(Func<Window, Task<DamageOptions?>> show, DamageControl damage) => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner || await show(owner) is not { } options) return false;
+        UseDamage(damage, options);
+        return true;
+    }).GetAwaiter().GetResult();
+
+    private void UseDamage(DamageControl damage, DamageOptions options)
+    {
+        damage.Options = options;
+        Save(_settings with { Damage = options });
     }
 
     private Task<ConversionResult> ExportAsync(IProgress<ConversionProgress> progress, CancellationToken ct)
@@ -283,7 +312,8 @@ public sealed partial class DvdPage : UserControl
         Player.Pause();
         _finish = new CancellationTokenSource();
         CancelButton.IsEnabled = FinishButton.IsEnabled = true;
-        FinishButton.IsVisible = false;
+        FinishButton.IsVisible = DamageButton.IsVisible = false;
+        _damage = null;
         Left.IsEnabled = OutputPanel.IsVisible = ResultPanel.IsVisible = false;
         ProgressPanel.IsVisible = true;
         Bar.Value = 0;
@@ -311,6 +341,7 @@ public sealed partial class DvdPage : UserControl
     private void ShowProgress(ConversionProgress p)
     {
         FinishButton.IsVisible = p.CanFinish;
+        DamageButton.IsVisible = p.Damaged;
         if (_work!.IsCancellationRequested || (p.CanFinish && _finish.IsCancellationRequested)) return; // Keep the message about ending.
         Bar.Value = p.Fraction;
         var remaining = p.Remaining is { } r ? r.TotalMinutes < 1 ? ", zbývá méně než minuta" : $", zbývá asi {Math.Ceiling(r.TotalMinutes):0} min" : "";

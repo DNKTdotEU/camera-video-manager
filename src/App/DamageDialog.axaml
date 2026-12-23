@@ -1,0 +1,27 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="CameraVideoManager.App.DamageDialog" Width="460" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="{DynamicResource Page}">
+  <StackPanel Margin="20" Spacing="12">
+    <TextBlock x:Name="Message" TextWrapping="Wrap" />
+    <StackPanel x:Name="ReadingOptions" Spacing="12">
+      <StackPanel Spacing="4">
+        <TextBlock Classes="hint" Text="Jak dlouho zkoušet jedno místo" />
+        <ComboBox x:Name="WaitBox" AutomationProperties.Name="Jak dlouho zkoušet jedno místo" />
+      </StackPanel>
+      <StackPanel Spacing="4">
+        <TextBlock Classes="hint" Text="O kolik videa pak skočit dál" />
+        <ComboBox x:Name="SkipBox" AutomationProperties.Name="O kolik videa pak skočit dál" />
+      </StackPanel>
+    </StackPanel>
+    <StackPanel Spacing="4">
+      <TextBlock Classes="hint" Text="Jak dlouho se nakonec vracet k chybějícím místům" />
+      <ComboBox x:Name="RepairBox" AutomationProperties.Name="Jak dlouho se nakonec vracet k chybějícím místům" />
+    </StackPanel>
+    <TextBlock x:Name="Countdown" Classes="hint" />
+    <DockPanel LastChildFill="False" Margin="0,4,0,0">
+      <Button x:Name="DefaultsButton" Content="Výchozí hodnoty" />
+      <Button x:Name="OkButton" DockPanel.Dock="Right" Classes="accent" IsDefault="True" />
+      <Button x:Name="NoButton" DockPanel.Dock="Right" Margin="0,0,8,0" IsCancel="True" />
+    </DockPanel>
+  </StackPanel>
+</Window>
