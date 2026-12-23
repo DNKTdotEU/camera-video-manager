@@ -1,0 +1,25 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="CameraVideoManager.App.PlayerView">
+  <DockPanel>
+    <StackPanel DockPanel.Dock="Bottom" Spacing="2" Margin="0,8,0,0">
+      <Slider x:Name="Seek" Minimum="0" Maximum="1" SmallChange="1" LargeChange="10" AutomationProperties.Name="Časová osa" />
+      <Grid ColumnDefinitions="*,Auto,*">
+        <TextBlock x:Name="Time" VerticalAlignment="Center" FontFeatures="tnum" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+          <Button x:Name="Back" Content="−10 s" AutomationProperties.Name="O 10 sekund zpět" />
+          <Button x:Name="PlayPause" Classes="accent" Width="56" HorizontalContentAlignment="Center" AutomationProperties.Name="Přehrát nebo pozastavit">
+            <PathIcon x:Name="PlayIcon" Data="{StaticResource PlayIcon}" Width="14" Height="14" />
+          </Button>
+          <Button x:Name="Forward" Content="+10 s" AutomationProperties.Name="O 10 sekund vpřed" />
+        </StackPanel>
+        <TextBlock x:Name="Info" Grid.Column="2" Classes="hint" HorizontalAlignment="Right" VerticalAlignment="Center" TextAlignment="Right" />
+      </Grid>
+    </StackPanel>
+    <Border Background="#101113" CornerRadius="6" ClipToBounds="True">
+      <Panel>
+        <Image x:Name="Picture" Stretch="Uniform" />
+        <TextBlock x:Name="Message" Classes="hint" Foreground="#A7ABB3" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="24" />
+      </Panel>
+    </Border>
+  </DockPanel>
+</UserControl>

@@ -1,0 +1,34 @@
+# Převod DVD: návrh fáze 1
+
+**Proč:** Daniel má na DVD přepsané VHS kazety a domácí videa ve složkách `VIDEO_TS`/`AUDIO_TS` a chce z nich
+jeden běžný soubor, který si uloží nebo nahraje na YouTube.
+
+## Schváleno a zadáno (23. 12. 2026)
+- Běžné okno, vlevo panel: **Převod DVD** a později **Import z VHS**.
+- Výstup MP4: archiv, menší soubor, YouTube. AVI ne.
+- Základní úpravy: odšumění, zvětšení, poměr stran včetně výsledku 16:9 ze zdroje 4:3. Úpravy pomocí AI ne.
+- Záznam se nejdřív beze ztráty zkopíruje na disk, náhled i export jdou z kopie.
+- Náhled je přehrávač, ve kterém jde skočit na libovolné místo.
+- Aplikace musí fungovat i na macOS.
+- USB převodník je další fáze.
+
+## Zvažované cesty
+1. **C#/.NET, Avalonia a FFmpeg (zvoleno).** Jeden kód pro Windows i macOS s přímým přístupem k mechanice.
+2. WPF: první verze, ale jen pro Windows.
+3. Webové rozhraní: hůř se dostává k mechanice a souborům.
+4. Úprava HandBrake: velký cizí kód kvůli několika funkcím.
+
+## Jak to funguje
+- `DvdStructure` čte tabulky IFO (při poškození zálohu BUP) a zjistí, které sektory VOB patří ke kterému záznamu.
+  Aplikace to dělá sama, protože FFmpeg z Homebrew nemá podporu DVD.
+- `VobReader` posílá tyto sektory do FFmpegu. Nečitelná místa přeskočí a na konci oznámí, kolik dat chybí.
+- Kopie je MKV s původním MPEG-2 obrazem a zvukem. Jen nekomprimovaný zvuk DVD se přebalí, také beze ztráty.
+- Přehrávač pouští kopii stejnými filtry jako export, jen v menším rozlišení. Zvuk hraje SDL3.
+- Výstup vzniká jako `*.part.*` a přejmenuje se až po úspěchu. Existující soubor se nikdy nepřepíše.
+- Délka výsledku se porovná s délkou záznamu a kratší výsledek znamená varování.
+
+## Volby provedené při stavbě
+- Prokládání se odstraňuje na 50 snímků/s, aby pohyb zůstal plynulý.
+- YouTube: 1080 bodů, 4:3 se doplní černými pruhy na 16:9. Jde změnit na rozmazané pozadí, oříznutí nebo roztažení.
+- Archiv drží původní rozlišení i poměr stran a neodšumuje.
+- Z DVD se jen čte.

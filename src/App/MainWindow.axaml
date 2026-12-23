@@ -1,0 +1,42 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:CameraVideoManager.App" x:Class="CameraVideoManager.App.MainWindow"
+        Title="Camera Video Manager" Width="1320" Height="880" MinWidth="1040" MinHeight="660"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource Page}">
+  <Grid ColumnDefinitions="210,*">
+    <Border Background="{DynamicResource Side}">
+      <DockPanel Margin="10,18">
+        <TextBlock DockPanel.Dock="Top" Text="Camera Video Manager" FontSize="15" FontWeight="SemiBold" Margin="10,0,0,18" />
+        <ListBox x:Name="Navigation" SelectedIndex="0">
+          <ListBoxItem>
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <PathIcon Data="{StaticResource DiscIcon}" Width="17" Height="17" />
+              <TextBlock Text="Převod DVD" />
+            </StackPanel>
+          </ListBoxItem>
+          <ListBoxItem>
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <PathIcon Data="{StaticResource CameraIcon}" Width="17" Height="17" />
+              <TextBlock Text="Import z VHS" />
+            </StackPanel>
+          </ListBoxItem>
+        </ListBox>
+      </DockPanel>
+    </Border>
+    <local:DvdPage x:Name="Dvd" Grid.Column="1" />
+    <StackPanel x:Name="Vhs" Grid.Column="1" Margin="24,20" Spacing="10" IsVisible="False">
+      <TextBlock Text="Import z VHS" FontSize="26" FontWeight="SemiBold" />
+      <TextBlock Classes="hint" FontSize="14" Text="Nahrávání z kazet a kamer přes USB převodník přibude v další fázi." />
+    </StackPanel>
+    <Border x:Name="CloseQuestion" Grid.ColumnSpan="2" Background="#A0000000" IsVisible="False">
+      <Border Classes="card" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24">
+        <StackPanel Spacing="18">
+          <TextBlock Text="Ještě se pracuje. Chceš práci zrušit a aplikaci zavřít?" />
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button x:Name="CloseAnyway" Content="Zrušit a zavřít" />
+            <Button x:Name="KeepWorking" Content="Nechat pracovat" Classes="accent" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+  </Grid>
+</Window>

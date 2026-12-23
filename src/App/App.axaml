@@ -1,0 +1,57 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="CameraVideoManager.App.App" Name="Camera Video Manager" RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Page" Color="#1B1C1F" />
+          <SolidColorBrush x:Key="Side" Color="#141517" />
+          <SolidColorBrush x:Key="CardFill" Color="#25272B" />
+          <SolidColorBrush x:Key="CardLine" Color="#33363B" />
+          <SolidColorBrush x:Key="Quiet" Color="#A7ABB3" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Page" Color="#F4F5F7" />
+          <SolidColorBrush x:Key="Side" Color="#E9EBEE" />
+          <SolidColorBrush x:Key="CardFill" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="CardLine" Color="#DEE1E6" />
+          <SolidColorBrush x:Key="Quiet" Color="#5C616B" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+      <StreamGeometry x:Key="DiscIcon">F0 M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 Z M12,4 A8,8 0 1 1 12,20 A8,8 0 1 1 12,4 Z M12,9 A3,3 0 1 0 12,15 A3,3 0 1 0 12,9 Z</StreamGeometry>
+      <StreamGeometry x:Key="CameraIcon">M2,6 L16,6 L16,10 L22,6.5 L22,17.5 L16,14 L16,18 L2,18 Z</StreamGeometry>
+      <StreamGeometry x:Key="PlayIcon">M5,3 L20,12 L5,21 Z</StreamGeometry>
+      <StreamGeometry x:Key="PauseIcon">M5,3 L10,3 L10,21 L5,21 Z M14,3 L19,3 L19,21 L14,21 Z</StreamGeometry>
+    </ResourceDictionary>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme />
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="{DynamicResource CardFill}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardLine}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="16" />
+    </Style>
+    <Style Selector="TextBlock.heading">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="0,0,0,10" />
+    </Style>
+    <Style Selector="TextBlock.hint">
+      <Setter Property="Foreground" Value="{DynamicResource Quiet}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="ListBox">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="10,8" />
+    </Style>
+  </Application.Styles>
+</Application>
