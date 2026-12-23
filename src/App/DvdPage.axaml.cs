@@ -45,11 +45,10 @@ public sealed partial class DvdPage : UserControl
         PickOutput.Click += async (_, _) => { if (await PickFolderAsync("Kam uložit video", Folder.Text) is { } f) Folder.Text = f; };
         PickCopies.Click += async (_, _) =>
         {
-            if (await PickFolderAsync("Složka pro kopie z DVD", _settings.Copies) is not { } f) return;
-            Save(_settings with { Copies = f });
-            CopiesFolder.Text = f;
-            await ReloadCopiesAsync(null);
+            if (await PickFolderAsync("Složka s kopiemi z DVD", _settings.Copies) is { } f) await UseCopiesFolderAsync(f);
         };
+        CopiesFolder.LostFocus += async (_, _) => await UseCopiesFolderAsync(CopiesFolder.Text);
+        CopiesFolder.KeyDown += async (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) await UseCopiesFolderAsync(CopiesFolder.Text); };
         CopyButton.Click += (_, _) => Start(CopyAsync);
         ExportButton.Click += (_, _) => Start(ExportAsync);
         CancelButton.Click += (_, _) => { CancelButton.IsEnabled = false; _work?.Cancel(); };
@@ -111,6 +110,16 @@ public sealed partial class DvdPage : UserControl
         return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
     }
 
+    private async Task UseCopiesFolderAsync(string? folder)
+    {
+        folder = folder?.Trim() ?? "";
+        bool valid = Path.IsPathFullyQualified(folder);
+        CopiesFolder.Text = valid ? folder : _settings.Copies; // An incomplete path goes back to the last good one.
+        if (!valid || folder == _settings.Copies || _ffmpeg is null) return;
+        Save(_settings with { Copies = folder });
+        await ReloadCopiesAsync(null);
+    }
+
     private void Save(Settings settings)
     {
         if (settings == _settings) return;
@@ -164,7 +173,7 @@ public sealed partial class DvdPage : UserControl
             if (await scanner.OpenCopyAsync(f) is { } recording) items.Add(new CopyItem(recording));
         if (folder != _settings.Copies) return;
         Copies.ItemsSource = items;
-        CopiesHint.Text = items.Count == 0 ? "Zatím tu nic není. Kopie z DVD se objeví tady a DVD už pak nebudeš potřebovat."
+        CopiesHint.Text = items.Count == 0 ? "V téhle složce zatím žádná kopie není. Zkopíruj DVD, nebo vyber složku, kde už kopie máš."
             : $"Víc záznamů vybereš s klávesou {(OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl")}.";
         foreach (var item in items.Where(i => select?.Contains(i.Recording.Path) == true)) Copies.SelectedItems!.Add(item);
         OnSelection();

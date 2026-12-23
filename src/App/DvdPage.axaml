@@ -22,12 +22,13 @@
           <Border Classes="card">
             <StackPanel>
               <TextBlock Classes="heading" Text="2. Vybrat záznam" />
-              <TextBlock x:Name="CopiesHint" Classes="hint" />
-              <ListBox x:Name="Copies" SelectionMode="Multiple" MaxHeight="190" Margin="-6,6" AutomationProperties.Name="Kopie na disku" />
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock x:Name="CopiesFolder" Classes="hint" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="PrefixCharacterEllipsis" />
-                <Button x:Name="PickCopies" Grid.Column="1" Content="Změnit složku…" Margin="8,0,0,0" />
+              <TextBlock Classes="hint" Text="Složka s kopiemi z DVD (odtud se načítají a sem se ukládají)" Margin="0,0,0,4" />
+              <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+                <TextBox x:Name="CopiesFolder" AutomationProperties.Name="Složka s kopiemi" />
+                <Button x:Name="PickCopies" Grid.Column="1" Content="Vybrat…" Margin="8,0,0,0" AutomationProperties.Name="Vybrat složku s kopiemi" />
               </Grid>
+              <TextBlock x:Name="CopiesHint" Classes="hint" />
+              <ListBox x:Name="Copies" SelectionMode="Multiple" MaxHeight="190" Margin="-6,6,-6,0" AutomationProperties.Name="Kopie na disku" />
             </StackPanel>
           </Border>
 
