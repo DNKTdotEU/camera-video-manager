@@ -40,5 +40,5 @@ public sealed record EncodeOptions(
 {
     public static EncodeOptions Archive { get; } = new(VideoCodec.H264, 16, "slow", 0, Deinterlace.Smooth, Denoise.Off, SourceAspect.Auto, WideMode.Keep, 256);
     public static EncodeOptions Small { get; } = new(VideoCodec.H264, 23, "medium", 0, Deinterlace.Smooth, Denoise.Light, SourceAspect.Auto, WideMode.Keep, 160);
-    public static EncodeOptions YouTube { get; } = new(VideoCodec.H264, 18, "medium", 1080, Deinterlace.Smooth, Denoise.Light, SourceAspect.Auto, WideMode.BlackBars, 192);
+    public static EncodeOptions YouTube { get; } = new(VideoCodec.H264, 21, "veryfast", 1080, Deinterlace.Smooth, Denoise.Light, SourceAspect.Auto, WideMode.BlackBars, 192);
 }

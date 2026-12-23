@@ -206,7 +206,7 @@ public sealed partial class DvdPage : UserControl
     {
         if (_applying) return;
         var options = Options();
-        QualityLabel.Text = "Kvalita: " + options.Crf switch { <= 17 => "výborná", <= 20 => "vysoká", <= 24 => "dobrá", _ => "úsporná" };
+        QualityLabel.Text = "Kvalita: " + options.Crf switch { <= 17 => "výborná", <= 21 => "vysoká", <= 24 => "dobrá", _ => "úsporná" };
         Player.SetOptions(options);
         RefreshButtons();
     }
