@@ -20,6 +20,12 @@ public sealed class SampleDvdTests : IAsyncLifetime
     {
         if (SampleDvdFactAttribute.Sample is not { Length: > 0 } sample) return;
         _source = await DvdScanner.ScanAsync(sample);
+        // A short sample holds only the beginning of what its index describes.
+        var title = _source.Titles[0];
+        long sectors = Enumerable.Range(1, 9).Select(i => DvdStructure.FindFile(_source.VideoTsPath, $"VTS_{title.TitleSet:00}_{i}.VOB"))
+            .OfType<string>().Sum(f => new FileInfo(f).Length / DvdStructure.SectorSize);
+        title = title with { Ranges = title.Ranges.Where(r => r.First < sectors).Select(r => r with { Last = Math.Min(r.Last, sectors - 1) }).ToList() };
+        _source = _source with { Titles = [title, .. _source.Titles.Skip(1)] };
         var result = await new Converter(_ffmpeg).CopyAsync(_source, [_source.Titles[0]], _dir, null, default);
         _copy = (await new DvdScanner(_ffmpeg).OpenCopyAsync(Assert.Single(result.Files)))!;
     }
@@ -43,6 +49,33 @@ public sealed class SampleDvdTests : IAsyncLifetime
         Assert.Equal(original, await Packets("-i", _copy.Path));
         Assert.Equal(_source.Titles[0].DisplayAspect, _copy.Title.DisplayAspect, 2);
         Assert.True(_copy.Title.Interlaced);
+    }
+
+    private sealed class DamagedDisc(DvdSource s, DvdTitle t) : VobReader(s.VideoTsPath, t.TitleSet, t.Ranges)
+    {
+        public override void Read(long position, Span<byte> buffer)
+        {
+            if (position <= 4400 && position + buffer.Length / Sector > 4000) throw new IOException("CRC");
+            base.Read(position, buffer);
+        }
+    }
+
+    [SampleDvdFact]
+    public async Task Damaged_disc_gives_a_playable_copy_and_can_be_completed_later()
+    {
+        var output = Path.Combine(_dir, "damaged");
+        var damaged = await new Converter(_ffmpeg) { OpenDisc = (s, t) => new DamagedDisc(s, t) }.CopyAsync(_source, [_source.Titles[0]], output, null, default);
+        Assert.NotEmpty(damaged.Warnings);
+        Assert.Single(Directory.GetFiles(output, "*.dvdpart"));
+        var copy = (await new DvdScanner(_ffmpeg).OpenCopyAsync(Assert.Single(damaged.Files)))!;
+        Assert.InRange(copy.Title.Duration.TotalSeconds, _copy.Title.Duration.TotalSeconds - 3, _copy.Title.Duration.TotalSeconds + 1);
+        var export = await new Converter(_ffmpeg).ExportAsync([copy], EncodeOptions.Archive with { Speed = "ultrafast" }, output, "x", false, null, default);
+        Assert.Empty(export.Warnings);
+
+        // The disc is clean now, so the next copy is complete.
+        var second = await new Converter(_ffmpeg).CopyAsync(_source, [_source.Titles[0]], output, null, default);
+        Assert.Empty(Directory.GetFiles(output, "*.dvdpart"));
+        Assert.Equal(await Packets("-i", _copy.Path), await Packets("-i", Assert.Single(second.Files)));
     }
 
     [SampleDvdFact]

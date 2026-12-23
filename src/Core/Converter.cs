@@ -2,38 +2,78 @@ using System.Globalization;
 
 namespace CameraVideoManager.Core;
 
-public sealed record ConversionProgress(double Fraction, TimeSpan? Remaining, string Step);
+public sealed record ConversionProgress(double Fraction, TimeSpan? Remaining, string Step)
+{
+    /// <summary>True while a copy can be finished from what has been read.</summary>
+    public bool CanFinish { get; init; }
+}
 public sealed record ConversionResult(IReadOnlyList<string> Files, IReadOnlyList<string> Warnings);
 
 /// <summary>Copies recordings from a DVD to the disk and exports the copies as MP4 files.</summary>
 public sealed class Converter(Ffmpeg ffmpeg)
 {
-    /// <summary>Copies titles without encoding them again, one MKV file for each.</summary>
+    /// <summary>After this time the copy stops returning to damaged places. The missing parts can be read again later.</summary>
+    public static readonly TimeSpan RepairTime = TimeSpan.FromMinutes(10);
+
+    internal Func<DvdSource, DvdTitle, VobReader> OpenDisc { get; init; } = (s, t) => new VobReader(s.VideoTsPath, t.TitleSet, t.Ranges);
+
+    /// <summary>
+    /// Copies titles without encoding them again, one MKV file for each.
+    /// The data is first collected on the disk, so that nothing is lost when the DVD is damaged or the copy is cancelled.
+    /// </summary>
+    /// <param name="finish">Ends the reading early and makes the copy from what was read.</param>
     public async Task<ConversionResult> CopyAsync(DvdSource source, IReadOnlyList<DvdTitle> titles, string folder,
-        IProgress<ConversionProgress>? progress, CancellationToken ct)
+        IProgress<ConversionProgress>? progress, CancellationToken ct, CancellationToken finish = default)
     {
         if (titles.Count == 0) throw new DvdException("Vyber aspoň jeden záznam.");
         using var work = new WorkFolder(folder);
-        CheckSpace(titles.Sum(t => t.Bytes), folder);
-        var name = SafeName(source.Name);
         var files = new List<string>();
         var warnings = new List<string>();
-        var steps = new Steps(progress, "Kopíruji z DVD", titles.Select(t => t.Duration).ToList());
         for (int i = 0; i < titles.Count; i++)
         {
             var title = titles[i];
+            var name = SafeName(source.Name);
+            if (source.Titles.Count > 1) name += $" - {title.Number:00}";
+            var suffix = titles.Count == 1 ? "" : $", záznam {i + 1} z {titles.Count}";
+            using var image = DiscImage.Open(folder, name, title);
+            CheckSpace(image.MissingSectors * VobReader.Sector + title.Bytes, folder);
+
+            using (var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, finish))
+                await Task.Run(() =>
+                {
+                    using var disc = OpenDisc(source, title);
+                    long before = image.Total - image.MissingSectors;
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    image.Fill(disc, RepairTime, p =>
+                    {
+                        double speed = (p.Read - before) / Math.Max(0.1, clock.Elapsed.TotalSeconds);
+                        long left = p.Total - p.Read - p.Damaged;
+                        var damage = p.Damaged > 0 ? $", poškozeno {Megabytes(p.Damaged):0.0} MB" : "";
+                        progress?.Report(new((double)p.Read / p.Total,
+                            !p.Returning && clock.Elapsed.TotalSeconds > 5 && speed > 1 ? TimeSpan.FromSeconds(left / speed) : null,
+                            (p.Returning ? "Zkouším znovu poškozená místa" : "Kopíruji z DVD") + suffix + damage) { CanFinish = p.Read > 0 });
+                    }, stop.Token);
+                }, CancellationToken.None);
+            ct.ThrowIfCancellationRequested();
+
+            long missing = image.MissingSectors;
+            if (missing == image.Total) throw new DvdException("Z tohoto záznamu se nepodařilo přečíst vůbec nic. Zkus disk očistit nebo vložit do jiné mechaniky.");
             string part = work.Temp(name, ".mkv"), metadata = work.Temp(name, ".ini");
             await File.WriteAllTextAsync(metadata, FfmpegArguments.Metadata(source.Name, [(title, title.Duration)]), ct);
-            using var reader = new VobReader(source.VideoTsPath, title.TitleSet);
-            await ffmpeg.RunAsync(FfmpegArguments.Copy(title, metadata, part), steps.For(i), ct,
-                write => reader.CopyAsync(title.Ranges, write, ct));
-            if (reader.SkippedBytes > 0)
-                warnings.Add($"Záznam {title.Number}: {reader.SkippedBytes / 1048576.0:0.0} MB nešlo z disku přečíst, na těch místech obraz přeskočí.");
-            await CheckLengthAsync(part, titles[i].Duration, $"Záznam {titles[i].Number}", warnings, ct);
-            files.Add(MoveToFree(part, folder, source.Titles.Count == 1 ? name : $"{name} - {titles[i].Number:00}", ".mkv"));
+            await ffmpeg.RunAsync(FfmpegArguments.Copy(title, metadata, part), new Steps(progress, "Ukládám kopii" + suffix, [title.Duration]).For(0), ct,
+                write => image.WriteToAsync(write, ct));
+            if (missing == 0) await CheckLengthAsync(part, title.Duration, $"Záznam {title.Number}", warnings, ct);
+            files.Add(MoveToFree(part, folder, name, ".mkv"));
+            if (missing == 0) image.Delete();
+            else
+                warnings.Add($"Záznam {title.Number}: chybí {Megabytes(missing):0.0} MB, asi {Clock(title.Duration * ((double)missing / image.Total))} videa. " +
+                    "Očisti disk nebo zkus jinou mechaniku a zkopíruj ho znovu, dočtou se jen chybějící místa. " +
+                    $"Když už to nechceš zkoušet, smaž soubor {Path.GetFileName(image.DataPath)}.");
         }
         return new(files, warnings);
     }
+
+    private static double Megabytes(long sectors) => sectors * (double)VobReader.Sector / 1e6;
 
     public async Task<ConversionResult> ExportAsync(IReadOnlyList<Recording> recordings, EncodeOptions options,
         string outputFolder, string fileName, bool join, IProgress<ConversionProgress>? progress, CancellationToken ct)

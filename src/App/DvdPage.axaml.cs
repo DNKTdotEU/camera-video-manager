@@ -23,6 +23,7 @@ public sealed partial class DvdPage : UserControl
     private int _loading;
     private string _suggestedName = "";
     private CancellationTokenSource? _work;
+    private CancellationTokenSource _finish = new();
     private Task _job = Task.CompletedTask;
     private string? _result;
 
@@ -49,9 +50,20 @@ public sealed partial class DvdPage : UserControl
         };
         CopiesFolder.LostFocus += async (_, _) => await UseCopiesFolderAsync(CopiesFolder.Text);
         CopiesFolder.KeyDown += async (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) await UseCopiesFolderAsync(CopiesFolder.Text); };
-        CopyButton.Click += (_, _) => Start(CopyAsync);
-        ExportButton.Click += (_, _) => Start(ExportAsync);
-        CancelButton.Click += (_, _) => { CancelButton.IsEnabled = false; _work?.Cancel(); };
+        CopyButton.Click += (_, _) => Start(CopyAsync, "Zrušeno. Přečtená data zůstala na disku. Když dáš záznam zkopírovat znovu, naváže se na ně.");
+        ExportButton.Click += (_, _) => Start(ExportAsync, "Zrušeno.");
+        CancelButton.Click += (_, _) =>
+        {
+            CancelButton.IsEnabled = FinishButton.IsEnabled = false;
+            ProgressText.Text = "Ruším…";
+            _work?.Cancel();
+        };
+        FinishButton.Click += (_, _) =>
+        {
+            FinishButton.IsEnabled = false;
+            ProgressText.Text = "Dokončuji. Mechanika může ještě chvíli zkoušet poslední místo…";
+            _finish.Cancel();
+        };
         ShowButton.Click += (_, _) => { if (_result is not null) Desktop.ShowFile(_result); };
         Drives.DropDownOpened += async (_, _) => await RefreshDrivesAsync();
         Copies.SelectionChanged += (_, _) => OnSelection();
@@ -247,7 +259,7 @@ public sealed partial class DvdPage : UserControl
 
     private async Task<ConversionResult> CopyAsync(IProgress<ConversionProgress> progress, CancellationToken ct)
     {
-        var result = await new Converter(_ffmpeg!).CopyAsync(_source!, CheckedTitles(), _settings.Copies, progress, ct);
+        var result = await new Converter(_ffmpeg!).CopyAsync(_source!, CheckedTitles(), _settings.Copies, progress, ct, _finish.Token);
         await ReloadCopiesAsync(result.Files);
         return result;
     }
@@ -260,16 +272,18 @@ public sealed partial class DvdPage : UserControl
             Join is { IsVisible: true, IsEnabled: true, IsChecked: true }, progress, ct);
     }
 
-    private void Start(Func<IProgress<ConversionProgress>, CancellationToken, Task<ConversionResult>> work)
+    private void Start(Func<IProgress<ConversionProgress>, CancellationToken, Task<ConversionResult>> work, string cancelled)
     {
-        if (!IsBusy) _job = RunAsync(work);
+        if (!IsBusy) _job = RunAsync(work, cancelled);
     }
 
-    private async Task RunAsync(Func<IProgress<ConversionProgress>, CancellationToken, Task<ConversionResult>> work)
+    private async Task RunAsync(Func<IProgress<ConversionProgress>, CancellationToken, Task<ConversionResult>> work, string cancelled)
     {
         using var cancel = _work = new CancellationTokenSource();
         Player.Pause();
-        CancelButton.IsEnabled = true;
+        _finish = new CancellationTokenSource();
+        CancelButton.IsEnabled = FinishButton.IsEnabled = true;
+        FinishButton.IsVisible = false;
         Left.IsEnabled = OutputPanel.IsVisible = ResultPanel.IsVisible = false;
         ProgressPanel.IsVisible = true;
         Bar.Value = 0;
@@ -282,7 +296,7 @@ public sealed partial class DvdPage : UserControl
             _result = result.Files.FirstOrDefault();
             ResultText.Text = string.Join("\n", result.Files.Select(f => $"Hotovo: {Path.GetFileName(f)} ({new FileInfo(f).Length / 1e6:N0} MB)").Concat(result.Warnings));
         }
-        catch (OperationCanceledException) { ResultText.Text = "Zrušeno."; }
+        catch (OperationCanceledException) { ResultText.Text = cancelled; }
         catch (Exception e) when (e is DvdException or IOException or UnauthorizedAccessException) { ResultText.Text = e.Message; }
         finally
         {
@@ -296,6 +310,8 @@ public sealed partial class DvdPage : UserControl
 
     private void ShowProgress(ConversionProgress p)
     {
+        FinishButton.IsVisible = p.CanFinish;
+        if (_work!.IsCancellationRequested || (p.CanFinish && _finish.IsCancellationRequested)) return; // Keep the message about ending.
         Bar.Value = p.Fraction;
         var remaining = p.Remaining is { } r ? r.TotalMinutes < 1 ? ", zbývá méně než minuta" : $", zbývá asi {Math.Ceiling(r.TotalMinutes):0} min" : "";
         ProgressText.Text = $"{p.Step}: {Math.Floor(p.Fraction * 100):0} %{remaining}";

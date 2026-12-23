@@ -1,67 +1,57 @@
 namespace CameraVideoManager.Core;
 
-/// <summary>Reads chosen sectors of a title set as one stream of data and steps over places the drive cannot read.</summary>
-public sealed class VobReader : IDisposable
+/// <summary>Gives access to the sectors of one recording as if they followed each other in a single file.</summary>
+public class VobReader : IDisposable
 {
-    private const int Sector = DvdStructure.SectorSize, ChunkSectors = 256, SmallestSkip = 16, MaxFailures = 60;
+    public const int Sector = DvdStructure.SectorSize;
 
     private readonly List<(Stream Stream, long First, long Count)> _files = [];
-    public long SkippedBytes { get; private set; }
+    private readonly IReadOnlyList<SectorRange> _ranges;
+    private readonly string? _folder;
 
-    public VobReader(string videoTs, int titleSet)
+    public VobReader(string videoTs, int titleSet, IReadOnlyList<SectorRange> ranges)
     {
-        long first = 0;
+        _folder = videoTs;
+        _ranges = ranges;
         for (int i = 1; i <= 9 && DvdStructure.FindFile(videoTs, $"VTS_{titleSet:00}_{i}.VOB") is { } path; i++)
+            Add(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1));
+    }
+
+    internal VobReader(IEnumerable<Stream> streams, IReadOnlyList<SectorRange> ranges)
+    {
+        _ranges = ranges;
+        foreach (var s in streams) Add(s);
+    }
+
+    private void Add(Stream stream) =>
+        _files.Add((stream, _files.Count == 0 ? 0 : _files[^1].First + _files[^1].Count, stream.Length / Sector));
+
+    /// <summary>Reads whole sectors. The request may cross files and ranges. Throws IOException when any part fails.</summary>
+    public virtual void Read(long position, Span<byte> buffer)
+    {
+        while (buffer.Length > 0)
         {
-            var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1);
-            _files.Add((stream, first, stream.Length / Sector));
-            first += stream.Length / Sector;
+            long inRange = position;
+            int r = 0;
+            while (r < _ranges.Count && inRange > _ranges[r].Last - _ranges[r].First) inRange -= _ranges[r].Last - _ranges[r++].First + 1;
+            if (r == _ranges.Count) throw new IOException("Outside the recording.");
+            long sector = _ranges[r].First + inRange;
+            var file = _files.FirstOrDefault(f => sector >= f.First && sector < f.First + f.Count);
+            if (file.Stream is null) throw new IOException("Outside the files.");
+            int count = (int)Math.Min(buffer.Length / Sector, Math.Min(_ranges[r].Last - sector + 1, file.First + file.Count - sector));
+            file.Stream.Position = (sector - file.First) * Sector;
+            file.Stream.ReadExactly(buffer[..(count * Sector)]);
+            buffer = buffer[(count * Sector)..];
+            position += count;
         }
     }
 
-    internal VobReader(IEnumerable<Stream> streams)
+    /// <summary>Tells a scratch from a disc that was taken out.</summary>
+    public virtual bool DiscIsThere()
     {
-        long first = 0;
-        foreach (var s in streams) { _files.Add((s, first, s.Length / Sector)); first += s.Length / Sector; }
+        try { return _folder is null || Directory.EnumerateFiles(_folder).Any(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    public async Task CopyAsync(IEnumerable<SectorRange> ranges, Func<ReadOnlyMemory<byte>, Task> write, CancellationToken ct)
-    {
-        var buffer = new byte[ChunkSectors * Sector];
-        int failures = 0;
-        long skip = SmallestSkip;
-        foreach (var range in ranges)
-        {
-            for (long at = range.First; at <= range.Last;)
-            {
-                ct.ThrowIfCancellationRequested();
-                var file = _files.FirstOrDefault(f => at >= f.First && at < f.First + f.Count);
-                if (file.Stream is null) { SkippedBytes += (range.Last - at + 1) * Sector; break; }
-                long left = Math.Min(range.Last - at + 1, file.First + file.Count - at);
-                // After an error read in small steps, to lose as little as possible around the scratch.
-                int count = (int)Math.Min(left, failures > 0 ? SmallestSkip : ChunkSectors);
-                try
-                {
-                    file.Stream.Position = (at - file.First) * Sector;
-                    await file.Stream.ReadExactlyAsync(buffer.AsMemory(0, count * Sector), ct);
-                }
-                catch (IOException)
-                {
-                    if (++failures > MaxFailures) throw new DvdException("DVD nejde dál číst. Je hodně poškrábané, nebo bylo vyjmuto.");
-                    if (count > SmallestSkip) continue; // Try the same place again in small steps.
-                    long step = Math.Min(skip, left);
-                    SkippedBytes += step * Sector;
-                    at += step;
-                    skip = Math.Min(skip * 2, 2048);
-                    continue;
-                }
-                failures = 0;
-                skip = SmallestSkip;
-                await write(buffer.AsMemory(0, count * Sector));
-                at += count;
-            }
-        }
-    }
-
-    public void Dispose() { foreach (var f in _files) f.Stream.Dispose(); }
+    public void Dispose() { foreach (var f in _files) f.Stream.Dispose(); GC.SuppressFinalize(this); }
 }

@@ -87,31 +87,112 @@ public sealed class CoreTests : IDisposable
     [Fact]
     public void Missing_title_list_is_explained() => Assert.Throws<DvdException>(() => DvdStructure.Read(_dir));
 
-    /// <summary>Behaves like a scratched disc: one area always fails.</summary>
-    private sealed class Scratched(byte[] data, long from, long to) : MemoryStream(data)
+    /// <summary>A disc where sector n is filled with a value made from n, and some sectors cannot be read.</summary>
+    private sealed class TestDisc(params (long First, long Last)[] bad) : VobReader([], [])
     {
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) =>
-            Position < to && Position + buffer.Length > from ? throw new IOException("CRC") : base.ReadAsync(buffer, ct);
+        public int Failures, Reads;
+        public bool Removed;
+        public Action? OnRead;
+
+        public override void Read(long position, Span<byte> buffer)
+        {
+            Reads++;
+            OnRead?.Invoke();
+            long last = position + buffer.Length / Sector - 1;
+            if (Removed || bad.Any(b => b.First <= last && b.Last >= position)) { Failures++; throw new IOException("CRC"); }
+            for (int i = 0; i < buffer.Length; i++) buffer[i] = Value(position + i / Sector);
+        }
+
+        public override bool DiscIsThere() => !Removed;
+        public static byte Value(long sector) => (byte)(sector * 7 + sector / 256 + 1);
+    }
+
+    private const long Sectors = 60_000;
+    private static DvdTitle DiscTitle(long first = 0) => Title() with { TitleSet = 1, Ranges = [new(first, first + Sectors - 1)] };
+    private static readonly TimeSpan Long = TimeSpan.FromMinutes(1);
+
+    private static async Task<List<byte>> Content(DiscImage image)
+    {
+        var sectors = new List<byte>();
+        await image.WriteToAsync(d => { for (int i = 0; i < d.Length; i += 2048) { Assert.Equal(d.Span[i], d.Span[i + 2047]); sectors.Add(d.Span[i]); } return Task.CompletedTask; }, default);
+        return sectors;
     }
 
     [Fact]
-    public async Task Reader_joins_files_and_steps_over_a_scratch()
+    public async Task Good_disc_is_read_completely()
     {
-        const int sector = 2048;
-        byte[] a = Enumerable.Range(0, 600 * sector).Select(i => (byte)(i / sector)).ToArray(), b = new byte[10 * sector];
-        using var reader = new VobReader([new Scratched(a, 300 * sector, 301 * sector), new MemoryStream(b)]);
-        var output = new MemoryStream();
-        await reader.CopyAsync([new SectorRange(1, 609)], async d => await output.WriteAsync(d), default);
-        Assert.Equal(16 * sector, reader.SkippedBytes);
-        Assert.Equal((609 - 16) * sector, output.Length);
-        Assert.Equal(1, output.ToArray()[0]);
+        using var image = DiscImage.Open(_dir, "a", DiscTitle());
+        image.Fill(new TestDisc(), Long, null, default);
+        Assert.Empty(image.Missing);
+        Assert.Equal(Enumerable.Range(0, (int)Sectors).Select(n => TestDisc.Value(n)), await Content(image));
+        image.Delete();
+        Assert.Empty(Directory.GetFiles(_dir));
     }
 
     [Fact]
-    public async Task Removed_disc_stops_the_copy()
+    public async Task Damage_costs_little_data_and_few_failed_reads()
     {
-        using var reader = new VobReader([new Scratched(new byte[300_000 * 2048], 0, long.MaxValue)]);
-        await Assert.ThrowsAsync<DvdException>(() => reader.CopyAsync([new SectorRange(0, 299_999)], _ => Task.CompletedTask, default));
+        var disc = new TestDisc((10_000, 10_003), (30_000, 33_999), (59_990, 59_999));
+        using var image = DiscImage.Open(_dir, "a", DiscTitle());
+        image.Fill(disc, Long, null, default);
+        Assert.InRange(image.MissingSectors, 4014, 4014 + 3 * 32);
+        Assert.True(disc.Failures < 55, $"{disc.Failures} failed reads");
+        var missing = image.Missing.SelectMany(m => Enumerable.Range((int)m.First, (int)(m.Last - m.First + 1))).ToHashSet();
+        Assert.Equal(Enumerable.Range(0, (int)Sectors).Where(n => !missing.Contains(n)).Select(n => TestDisc.Value(n)), await Content(image));
+    }
+
+    [Fact]
+    public void Good_parts_come_before_repairs()
+    {
+        var disc = new TestDisc((10_000, 13_999));
+        using var image = DiscImage.Open(_dir, "a", DiscTitle());
+        var states = new List<ReadProgress>();
+        image.Fill(disc, TimeSpan.Zero, states.Add, default); // no time for repairs
+        Assert.True(image.Missing.All(m => m.First >= 9_900 && m.Last < 30_000));
+        Assert.DoesNotContain(states, s => s.Returning);
+        Assert.Equal(image.MissingSectors, states[^1].Damaged);
+    }
+
+    [Fact]
+    public async Task Next_attempt_reads_only_what_is_missing()
+    {
+        using (var image = DiscImage.Open(_dir, "a", DiscTitle())) image.Fill(new TestDisc((30_000, 33_999)), Long, null, default);
+        using (var other = DiscImage.Open(_dir, "a", DiscTitle(5))) Assert.Equal(Sectors, other.MissingSectors); // another disc of the same name
+        using var again = DiscImage.Open(_dir, "whatever", DiscTitle());
+        Assert.InRange(again.MissingSectors, 4000, 4032);
+        var cleaned = new TestDisc();
+        again.Fill(cleaned, Long, null, default);
+        Assert.Empty(again.Missing);
+        Assert.True(cleaned.Reads < 40);
+        Assert.Equal(Enumerable.Range(0, (int)Sectors).Select(n => TestDisc.Value(n)), await Content(again));
+    }
+
+    [Fact]
+    public void Stopping_or_removing_the_disc_keeps_the_data()
+    {
+        using var stop = new CancellationTokenSource();
+        var disc = new TestDisc();
+        disc.OnRead = () => { if (disc.Reads == 50) stop.Cancel(); };
+        using (var image = DiscImage.Open(_dir, "a", DiscTitle())) image.Fill(disc, Long, null, stop.Token);
+        using (var image = DiscImage.Open(_dir, "a", DiscTitle()))
+        {
+            Assert.Equal(Sectors - 50 * 256, image.MissingSectors);
+            disc.OnRead = () => disc.Removed = disc.Reads >= 60;
+            Assert.Throws<DvdException>(() => image.Fill(disc, Long, null, default));
+        }
+        using var last = DiscImage.Open(_dir, "a", DiscTitle());
+        Assert.Equal(Sectors - 59 * 256, last.MissingSectors);
+    }
+
+    [Fact]
+    public void Reader_joins_files_and_ranges()
+    {
+        byte[] Data(int from, int count) => Enumerable.Range(0, count * 2048).Select(i => (byte)(from + i / 2048)).ToArray();
+        using var reader = new VobReader([new MemoryStream(Data(0, 10)), new MemoryStream(Data(10, 10))], [new(2, 11), new(15, 19)]);
+        var buffer = new byte[15 * 2048];
+        reader.Read(0, buffer);
+        Assert.Equal([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 18, 19], Enumerable.Range(0, 15).Select(i => buffer[i * 2048]));
+        Assert.Throws<IOException>(() => reader.Read(1, buffer));
     }
 
     [Fact]
