@@ -10,7 +10,7 @@ public static class FilterBuilder
     public static string Build(DvdTitle title, EncodeOptions o)
     {
         var filters = new List<string>();
-        if (o.Deinterlace != Deinterlace.Off)
+        if (NeedsDeinterlace(title, o))
             filters.Add($"bwdif=mode={(o.Deinterlace == Deinterlace.Smooth ? "send_field" : "send_frame")}:parity=auto:deint=all");
 
         // Denoise before enlarging, so that the noise is not enlarged with the picture.
@@ -23,7 +23,7 @@ public static class FilterBuilder
             });
 
         filters.AddRange(Geometry(title, o));
-        filters.Add(OutputHeight(title, o) >= 720
+        filters.Add(OutputHeight(title, o) >= 720 || title.Height >= 720
             ? "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
             : title.Height == 480 || title.Height == 240
                 ? "setparams=color_primaries=smpte170m:color_trc=smpte170m:colorspace=smpte170m"
@@ -31,6 +31,10 @@ public static class FilterBuilder
         filters.Add("format=yuv420p");
         return string.Join(",", filters);
     }
+
+    /// <summary>Old recordings are often interlaced without saying so. Modern and already converted video is not.</summary>
+    private static bool NeedsDeinterlace(DvdTitle title, EncodeOptions o) =>
+        o.Deinterlace != Deinterlace.Off && (title.Interlaced || title is { Height: <= 576, FrameRate: < 40 });
 
     public static double EffectiveAspect(DvdTitle title, EncodeOptions o) => o.SourceAspect switch
     {
@@ -48,7 +52,7 @@ public static class FilterBuilder
     }
 
     public static double OutputRate(DvdTitle title, EncodeOptions o) =>
-        o.Deinterlace == Deinterlace.Smooth ? title.FrameRate * 2 : title.FrameRate;
+        o.Deinterlace == Deinterlace.Smooth && NeedsDeinterlace(title, o) ? title.FrameRate * 2 : title.FrameRate;
 
     private static int OutputHeight(DvdTitle title, EncodeOptions o) => o.Height == 0 ? title.Height : o.Height;
 
@@ -59,7 +63,7 @@ public static class FilterBuilder
         var mode = aspect > 1.6 ? WideMode.Keep : o.WideMode;
 
         // SD video uses BT.601 colours and HD players expect BT.709, so convert when the result is HD.
-        string colours = h >= 720 ? ":in_color_matrix=bt601:out_color_matrix=bt709" : "";
+        string colours = title.Height >= 720 ? ":in_color_matrix=bt709:out_color_matrix=bt709" : h >= 720 ? ":in_color_matrix=bt601:out_color_matrix=bt709" : "";
         string Scale(int width, int height) => $"scale={width}:{height}:flags=lanczos{colours}";
 
         switch (mode)

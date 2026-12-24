@@ -3,9 +3,9 @@ using CameraVideoManager.Core;
 
 namespace CameraVideoManager.App;
 
-internal sealed record CopyItem(Recording Recording)
+internal sealed record CopyItem(Recording Recording, bool IsCopy)
 {
-    public override string ToString() => $"{Recording.Name}  ({Recording.Title.Duration:h\\:mm\\:ss}, {(Recording.Title.IsWide ? "16:9" : "4:3")})";
+    public override string ToString() => $"{(IsCopy ? Recording.Name : Path.GetFileName(Recording.Path))}  ({Recording.Title.Duration:h\\:mm\\:ss}, {(Recording.Title.IsWide ? "16:9" : "4:3")})";
 }
 
 /// <summary>Plays, adjusts and exports recordings that are on the disk.</summary>
@@ -15,6 +15,7 @@ public sealed partial class ConvertPage : UserControl
 
     private readonly Ffmpeg? _ffmpeg;
     private readonly Dictionary<(string, long, DateTime), Recording> _opened = [];
+    private readonly List<string> _files = []; // Opened one by one, from any folder.
     private EncodeOptions _preset = EncodeOptions.YouTube;
     private bool _applying = true;
     private int _loading;
@@ -26,7 +27,7 @@ public sealed partial class ConvertPage : UserControl
         InitializeComponent();
         HeightBox.ItemsSource = new Choice<int>[] { new("Původní", 0), new("720 (HD)", 720), new("1080 (Full HD)", 1080), new("1440 (QHD)", 1440) };
         DenoiseBox.ItemsSource = new Choice<Denoise>[] { new("Žádné", Denoise.Off), new("Jemné", Denoise.Light), new("Střední", Denoise.Medium), new("Silné", Denoise.Strong) };
-        AspectBox.ItemsSource = new Choice<SourceAspect>[] { new("Podle DVD", SourceAspect.Auto), new("Vždy 4:3", SourceAspect.Standard), new("Vždy 16:9", SourceAspect.Wide) };
+        AspectBox.ItemsSource = new Choice<SourceAspect>[] { new("Podle záznamu", SourceAspect.Auto), new("Vždy 4:3", SourceAspect.Standard), new("Vždy 16:9", SourceAspect.Wide) };
         WideBox.ItemsSource = new Choice<WideMode>[] { new("Nechat 4:3", WideMode.Keep), new("Černé pruhy", WideMode.BlackBars), new("Rozmazané pozadí", WideMode.BlurredBackground), new("Oříznout", WideMode.Crop), new("Roztáhnout", WideMode.Stretch) };
         DeinterlaceBox.ItemsSource = new Choice<Deinterlace>[] { new("Ano, plynule", Deinterlace.Smooth), new("Ano, méně snímků", Deinterlace.SameRate), new("Ne", Deinterlace.Off) };
         CodecBox.ItemsSource = new Choice<VideoCodec>[] { new("H.264, jde všude", VideoCodec.H264), new("H.265, úspornější", VideoCodec.H265) };
@@ -43,6 +44,8 @@ public sealed partial class ConvertPage : UserControl
             copies = Settings.Current.Copies;
             await ReloadCopiesAsync();
         };
+        OpenFile.Click += async (_, _) => await OpenFilesAsync();
+        RenameButton.Click += async (_, _) => await RenameAsync();
         ExportButton.Click += (_, _) => { Player.Pause(); Job.Start(ExportAsync, "Zrušeno."); };
         Job.Changed += () => { Left.IsEnabled = OutputPanel.IsVisible = !Job.IsBusy; };
         Copies.SelectionChanged += (_, _) => { if (!_reloading) OnSelection(); };
@@ -94,6 +97,7 @@ public sealed partial class ConvertPage : UserControl
         var folder = Settings.Current.Copies;
         var files = await Task.Run(() => Directory.Exists(folder)
             ? new DirectoryInfo(folder).GetFiles("*.mkv").Where(f => !f.Name.EndsWith(".part.mkv", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList() : []);
+        files.AddRange(_files.Where(f => File.Exists(f) && files.All(c => c.FullName != f)).Select(f => new FileInfo(f)));
         var items = new List<CopyItem>();
         foreach (var f in files)
         {
@@ -103,7 +107,7 @@ public sealed partial class ConvertPage : UserControl
                 if (await scanner.OpenCopyAsync(f.FullName) is not { } opened) continue;
                 _opened[key] = recording = opened;
             }
-            items.Add(new CopyItem(recording));
+            items.Add(new CopyItem(recording, !_files.Contains(f.FullName)));
         }
         if (turn != _loading) return;
         var wanted = select ?? SelectedCopies().Select(r => r.Path).ToList();
@@ -114,6 +118,43 @@ public sealed partial class ConvertPage : UserControl
         CopiesHint.Text = items.Count == 0 ? "V téhle složce zatím žádná kopie není. Zkopíruj DVD v záložce „DVD na disk“, nebo vyber jinou složku."
             : $"Víc záznamů vybereš s klávesou {(OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl")}.";
         OnSelection();
+    }
+
+    private async Task OpenFilesAsync()
+    {
+        var picked = await Desktop.PickVideosAsync(this, Settings.Current.Copies);
+        if (picked.Count == 0) return;
+        var known = (Copies.ItemsSource as List<CopyItem> ?? []).Select(i => i.Recording.Path).ToHashSet();
+        _files.AddRange(picked.Where(f => !known.Contains(f) && !_files.Contains(f)));
+        await ReloadCopiesAsync(picked);
+        var bad = picked.Except((Copies.ItemsSource as List<CopyItem> ?? []).Select(i => i.Recording.Path)).ToList();
+        _files.RemoveAll(bad.Contains);
+        if (bad.Count > 0) Tell($"Tohle nejde otevřít jako video: {string.Join(", ", bad.Select(Path.GetFileName))}");
+    }
+
+    private async Task RenameAsync()
+    {
+        if (SelectedCopies() is not [var recording] || TopLevel.GetTopLevel(this) is not Window owner) return;
+        if (await RenameDialog.AskAsync(owner, recording.Name) is not { } name) return;
+        try
+        {
+            await Player.CloseAsync(); // Windows does not rename a file that is being read.
+            var renamed = Converter.Rename(recording.Path, name);
+            int opened = _files.IndexOf(recording.Path);
+            if (opened >= 0) _files[opened] = renamed;
+            await ReloadCopiesAsync([renamed]);
+        }
+        catch (DvdException e)
+        {
+            Player.Open(recording);
+            Tell(e.Message);
+        }
+    }
+
+    private void Tell(string message)
+    {
+        FileMessage.Text = message;
+        FileMessage.IsVisible = true;
     }
 
     private List<Recording> SelectedCopies()
@@ -128,6 +169,7 @@ public sealed partial class ConvertPage : UserControl
         var first = SelectedCopies().FirstOrDefault();
         Player.Open(first);
         // Follow the selection until the person writes a name of their own.
+        FileMessage.IsVisible = false;
         if (first is not null && (string.IsNullOrWhiteSpace(FileName.Text) || FileName.Text == _suggestedName)) FileName.Text = _suggestedName = first.Name;
         RefreshButtons();
     }
@@ -174,6 +216,7 @@ public sealed partial class ConvertPage : UserControl
         var titles = SelectedCopies().Select(r => r.Title).ToList();
         var options = Options();
         ExportButton.IsEnabled = titles.Count > 0;
+        RenameButton.IsEnabled = titles.Count == 1;
         Join.IsVisible = titles.Count > 1;
         Join.IsEnabled = Converter.CanJoin(titles, options);
         Join.Content = Join.IsEnabled ? "Spojit vybrané záznamy do jednoho videa" : "Záznamy mají různý formát, uloží se zvlášť";

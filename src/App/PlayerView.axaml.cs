@@ -65,6 +65,13 @@ public sealed partial class PlayerView : UserControl
         else ShowTime();
     }
 
+    /// <summary>Lets go of the file.</summary>
+    public async Task CloseAsync()
+    {
+        Open(null);
+        for (int i = 0; _running && i < 100; i++) await Task.Delay(30);
+    }
+
     public void SetOptions(EncodeOptions options)
     {
         bool visible = options with { Crf = 0, Codec = 0 } != _options with { Crf = 0, Codec = 0 };

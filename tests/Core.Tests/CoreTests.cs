@@ -235,6 +235,33 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public void Renaming_keeps_the_type_and_never_overwrites()
+    {
+        string a = Path.Combine(_dir, "a.mkv"), b = Path.Combine(_dir, "b.mkv");
+        File.WriteAllText(a, "a"); File.WriteAllText(b, "b");
+        Assert.Throws<DvdException>(() => Converter.Rename(a, "b"));
+        Assert.Equal("b", File.ReadAllText(b));
+        var renamed = Converter.Rename(a, "Masopust: 2018.mkv");
+        Assert.Equal("Masopust_ 2018.mkv", Path.GetFileName(renamed));
+        Assert.Equal("a", File.ReadAllText(renamed));
+        Assert.Equal("MASOPUST_ 2018.mkv", Path.GetFileName(Converter.Rename(renamed, "MASOPUST: 2018")));
+    }
+
+    [Fact]
+    public void Phone_video_is_turned_and_not_deinterlaced()
+    {
+        var title = DvdScanner.ParseTitle(1, """
+            {"streams":[{"codec_type":"video","width":1920,"height":1080,"r_frame_rate":"90000/1","avg_frame_rate":"30/1","field_order":"progressive",
+            "side_data_list":[{"side_data_type":"Display Matrix","rotation":-90}]}],"format":{"duration":"12.5"}}
+            """)!;
+        Assert.Equal((1080, 1920, 30.0), (title.Width, title.Height, title.FrameRate));
+        Assert.Equal(9.0 / 16, title.DisplayAspect, 3);
+        Assert.DoesNotContain("bwdif", FilterBuilder.Build(title, EncodeOptions.YouTube));
+        Assert.DoesNotContain("bt601", FilterBuilder.Build(title, EncodeOptions.YouTube));
+        Assert.Equal(30, FilterBuilder.OutputRate(title, EncodeOptions.YouTube));
+    }
+
+    [Fact]
     public void Reader_joins_files_and_ranges()
     {
         byte[] Data(int from, int count) => Enumerable.Range(0, count * 2048).Select(i => (byte)(from + i / 2048)).ToArray();

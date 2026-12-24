@@ -21,7 +21,7 @@ public sealed class Converter(Ffmpeg ffmpeg)
     /// </summary>
     /// <param name="finish">Ends the reading early and makes the copy from what was read.</param>
     public async Task<ConversionResult> CopyAsync(DvdSource source, IReadOnlyList<DvdTitle> titles, string folder,
-        IProgress<ConversionProgress>? progress, CancellationToken ct, CancellationToken finish = default, DamageControl? damage = null)
+        IProgress<ConversionProgress>? progress, CancellationToken ct, CancellationToken finish = default, DamageControl? damage = null, string? copyName = null)
     {
         if (titles.Count == 0) throw new DvdException("Vyber aspoň jeden záznam.");
         damage ??= new DamageControl();
@@ -31,7 +31,8 @@ public sealed class Converter(Ffmpeg ffmpeg)
         for (int i = 0; i < titles.Count; i++)
         {
             var title = titles[i];
-            var name = SafeName(source.Name);
+            var label = string.IsNullOrWhiteSpace(copyName) ? source.Name : copyName.Trim();
+            var name = SafeName(label);
             if (source.Titles.Count > 1) name += $" - {title.Number:00}";
             var suffix = titles.Count == 1 ? "" : $", záznam {i + 1} z {titles.Count}";
             using var image = DiscImage.Open(folder, name, title);
@@ -58,7 +59,7 @@ public sealed class Converter(Ffmpeg ffmpeg)
             long missing = image.MissingSectors;
             if (missing == image.Total) throw new DvdException("Z tohoto záznamu se nepodařilo přečíst vůbec nic. Zkus disk očistit nebo vložit do jiné mechaniky.");
             string part = work.Temp(name, ".mkv"), metadata = work.Temp(name, ".ini");
-            await File.WriteAllTextAsync(metadata, FfmpegArguments.Metadata(source.Name, [(title, title.Duration)]), ct);
+            await File.WriteAllTextAsync(metadata, FfmpegArguments.Metadata(label, [(title, title.Duration)]), ct);
             await ffmpeg.RunAsync(FfmpegArguments.Copy(title, metadata, part), new Steps(progress, "Ukládám kopii" + suffix, [title.Duration]).For(0), ct,
                 write => image.WriteToAsync(write, ct));
             if (missing == 0) await CheckLengthAsync(part, title.Duration, $"Záznam {title.Number}", warnings, ct);
@@ -122,6 +123,18 @@ public sealed class Converter(Ffmpeg ffmpeg)
         var clean = string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim().TrimEnd('.');
         if (Path.GetExtension(clean).ToLowerInvariant() is ".mp4" or ".mkv" or ".mov") clean = clean[..^4].TrimEnd();
         return clean.Length == 0 ? "DVD" : clean;
+    }
+
+    /// <summary>Renames a video on the disk and returns its new path. An existing file is never overwritten.</summary>
+    public static string Rename(string path, string name)
+    {
+        var target = Path.Combine(Path.GetDirectoryName(path)!, SafeName(name) + Path.GetExtension(path));
+        if (target == path) return path;
+        // On most disks a change of capital letters finds the same file.
+        if (File.Exists(target) && !target.Equals(path, StringComparison.OrdinalIgnoreCase)) throw new DvdException("Soubor s tímhle názvem už ve složce je. Zvol jiný.");
+        try { File.Move(path, target); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new DvdException("Soubor se nepodařilo přejmenovat. Možná ho používá jiný program."); }
+        return target;
     }
 
     /// <summary>Gives the finished file its name. An existing file is never overwritten.</summary>

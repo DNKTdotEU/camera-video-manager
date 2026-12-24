@@ -71,6 +71,7 @@ public sealed partial class CopyPage : UserControl
             var source = await DvdScanner.ScanAsync(path);
             if (turn != _loading) return;
             _source = source;
+            CopyName.Text = source.Name;
             SourceStatus.Text = $"{source.Name}, počet záznamů: {source.Titles.Count}";
             foreach (var t in source.Titles)
             {
@@ -104,7 +105,7 @@ public sealed partial class CopyPage : UserControl
             OnDamage = stop => Ask(owner => DamageDialog.FoundAsync(owner, damage.Options, stop), damage),
             TryAgain = (seconds, stop) => Ask(owner => DamageDialog.TryAgainAsync(owner, damage.Options, TimeSpan.FromSeconds(seconds), stop), damage),
         };
-        var result = await new Converter(_ffmpeg!).CopyAsync(_source!, CheckedTitles(), Settings.Current.Copies, progress, ct, finish, damage);
+        var result = await new Converter(_ffmpeg!).CopyAsync(_source!, CheckedTitles(), Settings.Current.Copies, progress, ct, finish, damage, CopyName.Text);
         Copied?.Invoke(result.Files);
         return result;
     }

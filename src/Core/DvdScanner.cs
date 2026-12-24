@@ -14,10 +14,10 @@ public sealed class DvdScanner(Ffmpeg ffmpeg)
         return new DvdSource(folder, NameOf(folder), titles);
     }, ct);
 
-    /// <summary>Opens a copy made earlier. Returns null when the file is not a readable video.</summary>
+    /// <summary>Opens a copy made earlier or any other video file. Returns null when the file is not a readable video.</summary>
     public async Task<Recording?> OpenCopyAsync(string path, CancellationToken ct = default)
     {
-        try { return await ProbeAsync(1, ["-i", path], ct) is { } title ? new Recording(path, title) : null; }
+        try { return await ProbeAsync(1, ["-i", path], ct) is { Duration.Ticks: > 0 } title ? new Recording(path, title) : null; }
         catch (DvdException) { return null; }
     }
 
@@ -50,9 +50,16 @@ public sealed class DvdScanner(Ffmpeg ffmpeg)
             ? ch.EnumerateArray().Select(c => new Chapter(Seconds(Text(c, "start_time")), Seconds(Text(c, "end_time")))).ToList()
             : [];
         var duration = root.TryGetProperty("format", out var format) ? Seconds(Text(format, "duration")) : TimeSpan.Zero;
-        return new DvdTitle(number, duration, width, height,
-            Ratio(Text(video, "display_aspect_ratio"), ':') ?? 4.0 / 3.0,
-            Ratio(Text(video, "r_frame_rate"), '/') ?? 25,
+        // Files from the DVD era that do not say their shape are 4:3. Others have square pixels.
+        double aspect = Ratio(Text(video, "display_aspect_ratio"), ':') ?? (height <= 576 && width is (720 or 704 or 352) ? 4.0 / 3.0 : (double)width / height);
+        // Phones store a picture held upright as a wide one with a note to turn it. FFmpeg turns it before the filters.
+        if (video.TryGetProperty("side_data_list", out var side)
+            && side.EnumerateArray().Any(d => d.TryGetProperty("rotation", out var r) && r.TryGetDouble(out var angle) && Math.Abs(Math.Abs(angle) % 180 - 90) < 1))
+            (width, height, aspect) = (height, width, 1 / aspect);
+        // Video with a changing rate can announce nonsense such as 90000.
+        double rate = Ratio(Text(video, "r_frame_rate"), '/') ?? 25;
+        if (rate > 120) rate = Ratio(Text(video, "avg_frame_rate"), '/') ?? 25;
+        return new DvdTitle(number, duration, width, height, aspect, rate,
             Text(video, "field_order") is not (null or "progressive" or "unknown"),
             list.Count(s => Text(s, "codec_type") == "audio"), chapters);
     }

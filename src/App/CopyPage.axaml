@@ -19,7 +19,10 @@
         </Border>
         <Border Classes="card">
           <StackPanel x:Name="TargetPanel">
-            <TextBlock Classes="heading" Text="2. Kam kopii uložit" />
+            <TextBlock Classes="heading" Text="2. Název a složka kopie" />
+            <TextBlock Classes="hint" Text="Název kopie" Margin="0,0,0,4" />
+            <TextBox x:Name="CopyName" AutomationProperties.Name="Název kopie" PlaceholderText="Doplní se podle DVD, můžeš ho změnit" Margin="0,0,0,10" />
+            <TextBlock Classes="hint" Text="Uložit do složky" Margin="0,0,0,4" />
             <Grid ColumnDefinitions="*,Auto">
               <TextBox x:Name="CopiesFolder" AutomationProperties.Name="Kam kopii uložit" />
               <Button x:Name="PickCopies" Grid.Column="1" Content="Vybrat…" Margin="8,0,0,0" AutomationProperties.Name="Vybrat složku pro kopie" />

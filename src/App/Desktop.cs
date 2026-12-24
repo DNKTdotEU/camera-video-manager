@@ -47,6 +47,21 @@ internal static partial class Desktop
         return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
     }
 
+    public static async Task<List<string>> PickVideosAsync(Control near, string start)
+    {
+        var storage = TopLevel.GetTopLevel(near)!.StorageProvider;
+        var picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Otevřít video", AllowMultiple = true, SuggestedStartLocation = await storage.TryGetFolderFromPathAsync(start),
+            FileTypeFilter =
+            [
+                new("Video") { Patterns = ["*.mkv", "*.mp4", "*.mov", "*.m4v", "*.avi", "*.mpg", "*.mpeg", "*.vob", "*.ts", "*.mts", "*.m2ts", "*.wmv", "*.webm", "*.dv", "*.3gp"], AppleUniformTypeIdentifiers = ["public.movie"] },
+                FilePickerFileTypes.All,
+            ],
+        });
+        return picked.Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
+    }
+
     /// <summary>Both pages show the folder with copies. A change in one appears in the other.</summary>
     public static void BindCopiesFolder(Control page, TextBox box, Button pick)
     {

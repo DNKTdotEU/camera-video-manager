@@ -1,0 +1,12 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="CameraVideoManager.App.RenameDialog" Title="Přejmenovat záznam" Width="460" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="{DynamicResource Page}">
+  <StackPanel Margin="20" Spacing="12">
+    <TextBlock Classes="hint" Text="Přejmenuje se přímo soubor na disku." />
+    <TextBox x:Name="NewName" AutomationProperties.Name="Nový název" />
+    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+      <Button x:Name="NoButton" Content="Zrušit" IsCancel="True" />
+      <Button x:Name="OkButton" Content="Přejmenovat" Classes="accent" IsDefault="True" />
+    </StackPanel>
+  </StackPanel>
+</Window>

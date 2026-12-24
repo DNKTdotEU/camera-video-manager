@@ -118,6 +118,23 @@ public sealed class SampleDvdTests : IAsyncLifetime
     }
 
     [SampleDvdFact]
+    public async Task Copy_gets_the_chosen_name_and_other_files_can_be_converted()
+    {
+        var output = Path.Combine(_dir, "names");
+        var copy = await new Converter(_ffmpeg).CopyAsync(_source, [_source.Titles[0]], output, null, default, copyName: "Masopust: 2018");
+        Assert.Equal("Masopust_ 2018.mkv", Path.GetFileName(Assert.Single(copy.Files)));
+
+        // An AVI, without sound, as from an old camera.
+        var avi = Path.Combine(output, "kamera.avi");
+        await _ffmpeg.RunAsync(["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=3", "-c:v", "mpeg4", "-q:v", "5", "-progress", "pipe:1", avi], null, default);
+        var recording = (await new DvdScanner(_ffmpeg).OpenCopyAsync(avi))!;
+        var result = await new Converter(_ffmpeg).ExportAsync([recording], EncodeOptions.Small with { Speed = "ultrafast" }, output, "kamera", false, null, default);
+        Assert.Empty(result.Warnings);
+        var title = (await new DvdScanner(_ffmpeg).OpenCopyAsync(Assert.Single(result.Files)))!.Title;
+        Assert.Equal((1280, 720, 30.0, 0), (title.Width, title.Height, title.FrameRate, title.AudioTracks));
+    }
+
+    [SampleDvdFact]
     public async Task Preview_picture_has_the_announced_size_in_every_wide_mode()
     {
         foreach (var mode in Enum.GetValues<WideMode>())
