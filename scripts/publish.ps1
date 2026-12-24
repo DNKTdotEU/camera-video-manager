@@ -1,9 +1,9 @@
-# Builds the Windows app into dist/windows, together with FFmpeg. Close the app first, or give another folder.
-param([string]$Name = 'windows')
+# Builds the Windows app into dist/windows, together with FFmpeg. This is the only place for finished builds.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 & "$PSScriptRoot\get-ffmpeg.ps1"
-$out = Join-Path $root "dist\$Name"
+$out = Join-Path $root 'dist\windows'
+if (Get-Process CameraVideoManager -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$out\*" }) { throw 'Close Camera Video Manager first, then run this again.' }
 dotnet publish "$root\src\App" -c Release -r win-x64 --self-contained -o $out --nologo -v q
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 New-Item -ItemType Directory -Force "$out\ffmpeg" | Out-Null
