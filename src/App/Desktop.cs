@@ -1,19 +1,26 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Platform.Storage;
 
 namespace CameraVideoManager.App;
+
+internal sealed record Choice<T>(string Label, T Value) { public override string ToString() => Label; }
 
 /// <summary>The few things that each system does in its own way.</summary>
 internal static partial class Desktop
 {
-    /// <summary>Stops the computer from falling asleep until the result is disposed.</summary>
+    private static int _awake;
+
+    /// <summary>Stops the computer from falling asleep until every result is disposed. Called on the main thread only.</summary>
     public static IDisposable KeepAwake()
     {
         if (OperatingSystem.IsWindows())
         {
+            _awake++;
             SetThreadExecutionState(0x80000001);
-            return new Ending(() => SetThreadExecutionState(0x80000000));
+            return new Ending(() => { if (--_awake == 0) SetThreadExecutionState(0x80000000); });
         }
         if (OperatingSystem.IsMacOS())
             try
@@ -32,6 +39,30 @@ internal static partial class Desktop
         else Process.Start("xdg-open", [Path.GetDirectoryName(path)!]).Dispose();
     }
 
+    public static async Task<string?> PickFolderAsync(Control near, string title, string? start)
+    {
+        var storage = TopLevel.GetTopLevel(near)!.StorageProvider;
+        var folder = string.IsNullOrWhiteSpace(start) ? null : await storage.TryGetFolderFromPathAsync(start);
+        var picked = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, SuggestedStartLocation = folder });
+        return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
+    }
+
+    /// <summary>Both pages show the folder with copies. A change in one appears in the other.</summary>
+    public static void BindCopiesFolder(Control page, TextBox box, Button pick)
+    {
+        void Use(string? folder)
+        {
+            folder = folder?.Trim() ?? "";
+            if (Path.IsPathFullyQualified(folder)) Settings.Update(s => s with { Copies = folder });
+            box.Text = Settings.Current.Copies; // An incomplete path goes back to the last good one.
+        }
+        box.Text = Settings.Current.Copies;
+        Settings.Changed += () => box.Text = Settings.Current.Copies;
+        box.LostFocus += (_, _) => Use(box.Text);
+        box.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) Use(box.Text); };
+        pick.Click += async (_, _) => { if (await PickFolderAsync(page, "Složka s kopiemi z DVD", Settings.Current.Copies) is { } f) Use(f); };
+    }
+
     private sealed class Ending(Action action) : IDisposable { public void Dispose() => action(); }
 
     [LibraryImport("kernel32.dll")]
@@ -45,7 +76,19 @@ internal sealed record Settings(string Copies, string Output)
     private static string File => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CameraVideoManager", "settings.json");
 
-    public static Settings Load()
+    public static Settings Current { get; private set; } = Load();
+    public static event Action? Changed;
+
+    public static void Update(Func<Settings, Settings> change)
+    {
+        var next = change(Current);
+        if (next == Current) return;
+        Current = next;
+        next.Save();
+        Changed?.Invoke();
+    }
+
+    private static Settings Load()
     {
         try { if (JsonSerializer.Deserialize<Settings>(System.IO.File.ReadAllText(File)) is { Copies: not null, Output: not null } s) return s.Damage is null ? s with { Damage = new() } : s; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
@@ -55,7 +98,7 @@ internal sealed record Settings(string Copies, string Output)
         return new(Path.Combine(root, "Kopie DVD"), Path.Combine(root, "Hotová videa"));
     }
 
-    public void Save()
+    private void Save()
     {
         try
         {

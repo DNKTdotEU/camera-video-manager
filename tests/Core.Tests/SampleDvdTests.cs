@@ -95,6 +95,29 @@ public sealed class SampleDvdTests : IAsyncLifetime
     }
 
     [SampleDvdFact]
+    public async Task Every_format_and_codec_works_while_a_dvd_is_being_copied()
+    {
+        var output = Path.Combine(_dir, "formats");
+        var copying = new Converter(_ffmpeg).CopyAsync(_source, [_source.Titles[0]], output, null, default);
+        foreach (var container in Enum.GetValues<Container>())
+            foreach (var codec in Enum.GetValues<VideoCodec>())
+            {
+                var options = EncodeOptions.Small with { Speed = "ultrafast", Codec = codec, Container = container, Deinterlace = Deinterlace.SameRate };
+                bool join = codec == VideoCodec.H264;
+                var result = await new Converter(_ffmpeg).ExportAsync(join ? [_copy, _copy] : [_copy], options, output, $"{codec}", join, null, default);
+                Assert.Empty(result.Warnings);
+                var file = Assert.Single(result.Files);
+                Assert.Equal($"{codec}{options.Extension}", Path.GetFileName(file));
+                var title = (await new DvdScanner(_ffmpeg).OpenCopyAsync(file))!.Title;
+                Assert.Equal(_copy.Title.Duration.TotalSeconds * (join ? 2 : 1), title.Duration.TotalSeconds, 0.5);
+                Assert.Equal(_copy.Title.DisplayAspect, title.DisplayAspect, 2);
+                Assert.Equal(1, title.AudioTracks);
+            }
+        Assert.Equal(await Packets("-i", _copy.Path), await Packets("-i", Assert.Single((await copying).Files)));
+        Assert.Empty(Directory.GetFiles(output, "*.part.*"));
+    }
+
+    [SampleDvdFact]
     public async Task Preview_picture_has_the_announced_size_in_every_wide_mode()
     {
         foreach (var mode in Enum.GetValues<WideMode>())

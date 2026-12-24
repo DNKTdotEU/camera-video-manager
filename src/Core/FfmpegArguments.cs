@@ -43,17 +43,24 @@ public static class FfmpegArguments
     {
         List<string> args = [.. Common, "-i", recording.Path, "-map", "0:v:0", "-map", "0:a?", "-vf", FilterBuilder.Build(recording.Title, o)];
         args.AddRange(o.Codec == VideoCodec.H265
-            ? ["-c:v", "libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error"]
+            ? ["-c:v", "libx265", .. o.Container == Container.Mkv ? Array.Empty<string>() : ["-tag:v", "hvc1"], "-x265-params", "log-level=error"]
             : ["-c:v", "libx264", "-profile:v", "high"]);
         args.AddRange(["-preset", o.Speed, "-crf", Number(o.Crf), "-c:a", "aac", "-b:a", o.AudioKbps + "k",
-            "-metadata", "title=" + recording.Name, "-movflags", "+faststart", "-f", "mp4", output]);
+            "-metadata", "title=" + recording.Name, .. Format(o.Container), output]);
         return args;
     }
 
     /// <summary>Joins finished parts without encoding them again.</summary>
-    public static List<string> Join(string listFile, string metadataFile, string output) =>
+    public static List<string> Join(string listFile, string metadataFile, Container container, string output) =>
         [.. Common, "-f", "concat", "-safe", "0", "-i", listFile, "-f", "ffmetadata", "-i", metadataFile,
-            "-map", "0", "-map_metadata", "1", "-map_chapters", "1", "-c", "copy", "-movflags", "+faststart", "-f", "mp4", output];
+            "-map", "0:v:0", "-map", "0:a?", "-map_metadata", "1", "-map_chapters", "1", "-c", "copy", .. Format(container), output];
+
+    private static string[] Format(Container container) => container switch
+    {
+        Container.Mkv => ["-f", "matroska"],
+        Container.Mov => ["-movflags", "+faststart", "-f", "mov"],
+        _ => ["-movflags", "+faststart", "-f", "mp4"],
+    };
 
     public static string JoinList(IEnumerable<string> files) =>
         string.Concat(files.Select(f => $"file '{f.Replace("'", "'\\''")}'\n"));

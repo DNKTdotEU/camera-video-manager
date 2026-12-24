@@ -7,22 +7,37 @@
       <DockPanel Margin="10,18">
         <TextBlock DockPanel.Dock="Top" Text="Camera Video Manager" FontSize="15" FontWeight="SemiBold" Margin="10,0,0,18" />
         <ListBox x:Name="Navigation" SelectedIndex="0">
-          <ListBoxItem>
+          <ListBoxItem AutomationProperties.Name="DVD na disk">
             <StackPanel Orientation="Horizontal" Spacing="12">
               <PathIcon Data="{StaticResource DiscIcon}" Width="17" Height="17" />
-              <TextBlock Text="Převod DVD" />
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="DVD na disk" />
+                <TextBlock x:Name="CopyStatus" FontSize="12" Opacity="0.8" IsVisible="False" />
+              </StackPanel>
             </StackPanel>
           </ListBoxItem>
-          <ListBoxItem>
+          <ListBoxItem AutomationProperties.Name="Úpravy a převod">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <PathIcon Data="{StaticResource EditIcon}" Width="17" Height="17" />
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="Úpravy a převod" />
+                <TextBlock x:Name="ConvertStatus" FontSize="12" Opacity="0.8" IsVisible="False" />
+              </StackPanel>
+            </StackPanel>
+          </ListBoxItem>
+          <ListBoxItem AutomationProperties.Name="Import z VHS">
             <StackPanel Orientation="Horizontal" Spacing="12">
               <PathIcon Data="{StaticResource CameraIcon}" Width="17" Height="17" />
-              <TextBlock Text="Import z VHS" />
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="Import z VHS" />
+              </StackPanel>
             </StackPanel>
           </ListBoxItem>
         </ListBox>
       </DockPanel>
     </Border>
-    <local:DvdPage x:Name="Dvd" Grid.Column="1" />
+    <local:CopyPage x:Name="Copy" Grid.Column="1" />
+    <local:ConvertPage x:Name="Convert" Grid.Column="1" IsVisible="False" />
     <StackPanel x:Name="Vhs" Grid.Column="1" Margin="24,20" Spacing="10" IsVisible="False">
       <TextBlock Text="Import z VHS" FontSize="26" FontWeight="SemiBold" />
       <TextBlock Classes="hint" FontSize="14" Text="Nahrávání z kazet a kamer přes USB převodník přibude v další fázi." />

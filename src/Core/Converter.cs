@@ -10,7 +10,7 @@ public sealed record ConversionProgress(double Fraction, TimeSpan? Remaining, st
 }
 public sealed record ConversionResult(IReadOnlyList<string> Files, IReadOnlyList<string> Warnings);
 
-/// <summary>Copies recordings from a DVD to the disk and exports the copies as MP4 files.</summary>
+/// <summary>Copies recordings from a DVD to the disk and exports the copies as MP4, MKV or MOV files.</summary>
 public sealed class Converter(Ffmpeg ffmpeg)
 {
     internal Func<DvdSource, DvdTitle, VobReader> OpenDisc { get; init; } = (s, t) => new VobReader(s.VideoTsPath, t.TitleSet, t.Ranges);
@@ -90,21 +90,21 @@ public sealed class Converter(Ffmpeg ffmpeg)
         for (int i = 0; i < recordings.Count; i++)
         {
             var recording = recordings[i];
-            var part = work.Temp(name, ".mp4");
+            var part = work.Temp(name, options.Extension);
             await ffmpeg.RunAsync(FfmpegArguments.Convert(recording, options, part), steps.For(i), ct);
             var length = await CheckLengthAsync(part, recording.Title.Duration, recording.Name, warnings, ct);
             if (join) parts.Add((part, recording.Title, length));
-            else files.Add(MoveToFree(part, outputFolder, recordings.Count == 1 ? name : SafeName(recording.Name), ".mp4"));
+            else files.Add(MoveToFree(part, outputFolder, recordings.Count == 1 ? name : SafeName(recording.Name), options.Extension));
         }
 
         if (join)
         {
             progress?.Report(new(1, null, "Spojuji do jednoho souboru"));
-            string list = work.Temp(name, ".txt"), metadata = work.Temp(name, ".ini"), joined = work.Temp(name, ".mp4");
+            string list = work.Temp(name, ".txt"), metadata = work.Temp(name, ".ini"), joined = work.Temp(name, options.Extension);
             await File.WriteAllTextAsync(list, FfmpegArguments.JoinList(parts.Select(p => p.File)), ct);
             await File.WriteAllTextAsync(metadata, FfmpegArguments.Metadata(name, parts.Select(p => (p.Title, p.Duration))), ct);
-            await ffmpeg.RunAsync(FfmpegArguments.Join(list, metadata, joined), null, ct);
-            files.Add(MoveToFree(joined, outputFolder, name, ".mp4"));
+            await ffmpeg.RunAsync(FfmpegArguments.Join(list, metadata, options.Container, joined), null, ct);
+            files.Add(MoveToFree(joined, outputFolder, name, options.Extension));
         }
         return new(files, warnings);
     }
@@ -120,7 +120,7 @@ public sealed class Converter(Ffmpeg ffmpeg)
     public static string SafeName(string name)
     {
         var clean = string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim().TrimEnd('.');
-        if (clean.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) clean = clean[..^4].TrimEnd();
+        if (Path.GetExtension(clean).ToLowerInvariant() is ".mp4" or ".mkv" or ".mov") clean = clean[..^4].TrimEnd();
         return clean.Length == 0 ? "DVD" : clean;
     }
 

@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:CameraVideoManager.App" x:Class="CameraVideoManager.App.CopyPage">
+  <DockPanel Margin="20,18,20,16">
+    <TextBlock DockPanel.Dock="Top" Text="DVD na disk" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,14" />
+    <ScrollViewer>
+      <StackPanel Spacing="12" MaxWidth="760" HorizontalAlignment="Left" Margin="0,0,12,0">
+        <TextBlock Classes="hint" Width="748" Text="Záznam se z DVD zkopíruje beze ztráty kvality. Mezitím můžeš ve vedlejší záložce upravovat a převádět jiný." />
+        <Border Classes="card">
+          <StackPanel x:Name="SourcePanel">
+            <TextBlock Classes="heading" Text="1. Vybrat DVD" />
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <ComboBox x:Name="Drives" PlaceholderText="Žádné DVD" AutomationProperties.Name="DVD mechanika" />
+              <Button x:Name="LoadDrive" Grid.Column="1" Content="Načíst" Margin="8,0,0,0" />
+              <Button x:Name="PickSource" Grid.Column="2" Content="Složka…" Margin="8,0,0,0" />
+            </Grid>
+            <TextBlock x:Name="SourceStatus" Classes="hint" Margin="0,10,0,0" Text="Vlož DVD a načti ho, nebo vyber složku s VIDEO_TS." />
+            <StackPanel x:Name="Titles" Margin="0,6,0,0" />
+          </StackPanel>
+        </Border>
+        <Border Classes="card">
+          <StackPanel x:Name="TargetPanel">
+            <TextBlock Classes="heading" Text="2. Kam kopii uložit" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox x:Name="CopiesFolder" AutomationProperties.Name="Kam kopii uložit" />
+              <Button x:Name="PickCopies" Grid.Column="1" Content="Vybrat…" Margin="8,0,0,0" AutomationProperties.Name="Vybrat složku pro kopie" />
+            </Grid>
+            <Button x:Name="CopyButton" Content="Zkopírovat na disk" Classes="accent" Margin="0,14,0,0" IsEnabled="False" />
+          </StackPanel>
+        </Border>
+        <Border x:Name="JobCard" Classes="card" IsVisible="False"><local:JobPanel x:Name="Job" /></Border>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

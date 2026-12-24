@@ -26,6 +26,7 @@ public sealed record Recording(string Path, DvdTitle Title)
 }
 
 public enum VideoCodec { H264, H265 }
+public enum Container { Mp4, Mkv, Mov }
 public enum Deinterlace { Off, Smooth, SameRate }
 public enum Denoise { Off, Light, Medium, Strong }
 public enum SourceAspect { Auto, Standard, Wide }
@@ -38,6 +39,9 @@ public sealed record EncodeOptions(
     VideoCodec Codec, int Crf, string Speed, int Height, Deinterlace Deinterlace,
     Denoise Denoise, SourceAspect SourceAspect, WideMode WideMode, int AudioKbps)
 {
+    public Container Container { get; init; }
+    public string Extension => "." + Container.ToString().ToLowerInvariant();
+
     public static EncodeOptions Archive { get; } = new(VideoCodec.H264, 16, "slow", 0, Deinterlace.Smooth, Denoise.Off, SourceAspect.Auto, WideMode.Keep, 256);
     public static EncodeOptions Small { get; } = new(VideoCodec.H264, 23, "medium", 0, Deinterlace.Smooth, Denoise.Light, SourceAspect.Auto, WideMode.Keep, 160);
     public static EncodeOptions YouTube { get; } = new(VideoCodec.H264, 21, "veryfast", 1080, Deinterlace.Smooth, Denoise.Light, SourceAspect.Auto, WideMode.BlackBars, 192);

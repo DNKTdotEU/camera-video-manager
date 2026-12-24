@@ -1,7 +1,7 @@
 # Camera Video Manager
 
-Aplikace pro Windows a macOS, která převede DVD video (složky `VIDEO_TS`/`AUDIO_TS`) na jeden soubor MP4.
-Záznam nejdřív beze ztráty zkopíruje na disk. Z kopie pak jde náhled v přehrávači i každý export.
+Aplikace pro Windows a macOS, která převede DVD video (složky `VIDEO_TS`/`AUDIO_TS`) na jeden soubor MP4, MKV nebo MOV.
+Záložka **DVD na disk** záznam beze ztráty zkopíruje. Záložka **Úpravy a převod** kopii přehraje, upraví a převede. Obojí může běžet zároveň.
 Import z VHS a kamer přes USB převodník přibude v další fázi.
 
 ## Sestavení

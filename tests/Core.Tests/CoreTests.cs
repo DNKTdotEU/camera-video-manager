@@ -298,6 +298,7 @@ public sealed class CoreTests : IDisposable
     [Theory]
     [InlineData("a/b:c", "a_b_c")]
     [InlineData("Třeboň mas.mp4", "Třeboň mas")]
+    [InlineData("Třeboň mas.MOV", "Třeboň mas")]
     [InlineData(" . ", "DVD")]
     public void File_names_are_made_safe(string input, string expected) => Assert.Equal(expected, Converter.SafeName(input));
 

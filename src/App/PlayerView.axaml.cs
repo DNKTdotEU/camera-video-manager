@@ -13,7 +13,7 @@ namespace CameraVideoManager.App;
 
 public sealed partial class PlayerView : UserControl
 {
-    private const string Empty = "Tady si přehraješ záznam.\nNejdřív ho zkopíruj z DVD na disk nebo vyber už hotovou kopii.";
+    private const string Empty = "Tady si přehraješ záznam.\nVyber ho vlevo ze seznamu.";
 
     private Ffmpeg? _ffmpeg;
     private Recording? _recording;

@@ -4,8 +4,8 @@
 jeden běžný soubor, který si uloží nebo nahraje na YouTube.
 
 ## Schváleno a zadáno (23. 12. 2026)
-- Běžné okno, vlevo panel: **Převod DVD** a později **Import z VHS**.
-- Výstup MP4: archiv, menší soubor, YouTube. AVI ne.
+- Běžné okno, vlevo panel: **DVD na disk**, **Úpravy a převod** (rozděleno 24. 12. 2026) a později **Import z VHS**. První dvě záložky pracují nezávisle a jejich úlohy mohou běžet zároveň.
+- Výstup MP4, MKV nebo MOV: archiv, menší soubor, YouTube. AVI ne.
 - Základní úpravy: odšumění, zvětšení, poměr stran včetně výsledku 16:9 ze zdroje 4:3. Úpravy pomocí AI ne.
 - Záznam se nejdřív beze ztráty zkopíruje na disk, náhled i export jdou z kopie.
 - Náhled je přehrávač, ve kterém jde skočit na libovolné místo.

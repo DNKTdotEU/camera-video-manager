@@ -1,28 +1,14 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:CameraVideoManager.App" x:Class="CameraVideoManager.App.DvdPage">
+             xmlns:local="clr-namespace:CameraVideoManager.App" x:Class="CameraVideoManager.App.ConvertPage">
   <DockPanel Margin="20,18,20,16">
-    <TextBlock DockPanel.Dock="Top" Text="Převod DVD" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,14" />
+    <TextBlock DockPanel.Dock="Top" Text="Úpravy a převod" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,14" />
     <Grid ColumnDefinitions="430,14,*">
       <ScrollViewer x:Name="Left">
         <StackPanel Spacing="12" Margin="0,0,12,0">
           <Border Classes="card">
             <StackPanel>
-              <TextBlock Classes="heading" Text="1. Zkopírovat z DVD na disk" />
-              <Grid ColumnDefinitions="*,Auto,Auto">
-                <ComboBox x:Name="Drives" PlaceholderText="Žádné DVD" AutomationProperties.Name="DVD mechanika" />
-                <Button x:Name="LoadDrive" Grid.Column="1" Content="Načíst" Margin="8,0,0,0" />
-                <Button x:Name="PickSource" Grid.Column="2" Content="Složka…" Margin="8,0,0,0" />
-              </Grid>
-              <TextBlock x:Name="SourceStatus" Classes="hint" Margin="0,10,0,0" Text="Vlož DVD a načti ho, nebo vyber složku s VIDEO_TS." />
-              <StackPanel x:Name="Titles" Margin="0,6,0,0" />
-              <Button x:Name="CopyButton" Content="Zkopírovat na disk" Classes="accent" Margin="0,10,0,0" IsVisible="False" />
-            </StackPanel>
-          </Border>
-
-          <Border Classes="card">
-            <StackPanel>
-              <TextBlock Classes="heading" Text="2. Vybrat záznam" />
-              <TextBlock Classes="hint" Text="Složka s kopiemi z DVD (odtud se načítají a sem se ukládají)" Margin="0,0,0,4" />
+              <TextBlock Classes="heading" Text="1. Vybrat záznam" />
+              <TextBlock Classes="hint" Text="Složka s kopiemi z DVD" Margin="0,0,0,4" />
               <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
                 <TextBox x:Name="CopiesFolder" AutomationProperties.Name="Složka s kopiemi" />
                 <Button x:Name="PickCopies" Grid.Column="1" Content="Vybrat…" Margin="8,0,0,0" AutomationProperties.Name="Vybrat složku s kopiemi" />
@@ -34,7 +20,7 @@
 
           <Border Classes="card">
             <StackPanel>
-              <TextBlock Classes="heading" Text="3. K čemu video bude" />
+              <TextBlock Classes="heading" Text="2. K čemu video bude" />
               <RadioButton x:Name="PresetArchive" GroupName="Preset" AutomationProperties.Name="Archiv">
                 <StackPanel><TextBlock Text="Archiv" /><TextBlock Classes="hint" Text="Původní rozlišení a nejvyšší kvalita, větší soubor." /></StackPanel>
               </RadioButton>
@@ -49,7 +35,7 @@
 
           <Border Classes="card">
             <StackPanel>
-              <TextBlock Classes="heading" Text="4. Úpravy" />
+              <TextBlock Classes="heading" Text="3. Úpravy" />
               <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="12">
                 <StackPanel Spacing="4"><TextBlock Classes="hint" Text="Velikost obrazu" /><ComboBox x:Name="HeightBox" AutomationProperties.Name="Velikost obrazu" /></StackPanel>
                 <StackPanel Spacing="4" Grid.Column="2"><TextBlock Classes="hint" Text="Odšumění" /><ComboBox x:Name="DenoiseBox" AutomationProperties.Name="Odšumění" /></StackPanel>
@@ -78,24 +64,14 @@
                 <StackPanel Spacing="4" Grid.Column="2"><TextBlock Classes="hint" Text="Uložit do složky" /><TextBox x:Name="Folder" AutomationProperties.Name="Uložit do složky" /></StackPanel>
                 <Button x:Name="PickOutput" Grid.Column="3" Content="Vybrat…" Margin="8,0,0,0" VerticalAlignment="Bottom" />
               </Grid>
-              <Grid ColumnDefinitions="*,Auto">
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto">
                 <CheckBox x:Name="Join" IsChecked="True" IsVisible="False" />
-                <Button x:Name="ExportButton" Grid.Column="1" Content="Převést na MP4" Classes="accent" IsEnabled="False" />
+                <TextBlock Grid.Column="1" Text="Formát" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <ComboBox x:Name="FormatBox" Grid.Column="2" Width="220" AutomationProperties.Name="Formát" />
+                <Button x:Name="ExportButton" Grid.Column="3" Content="Převést" Margin="8,0,0,0" Classes="accent" IsEnabled="False" />
               </Grid>
             </StackPanel>
-            <StackPanel x:Name="ProgressPanel" Spacing="8" IsVisible="False">
-              <TextBlock x:Name="ProgressText" TextWrapping="Wrap" />
-              <ProgressBar x:Name="Bar" Maximum="1" />
-              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                <Button x:Name="DamageButton" Content="Poškozená místa…" IsVisible="False" />
-                <Button x:Name="FinishButton" Content="Dokončit s tím, co je" IsVisible="False" />
-                <Button x:Name="CancelButton" Content="Zrušit" />
-              </StackPanel>
-            </StackPanel>
-            <Grid x:Name="ResultPanel" ColumnDefinitions="*,Auto" IsVisible="False">
-              <TextBlock x:Name="ResultText" TextWrapping="Wrap" VerticalAlignment="Center" />
-              <Button x:Name="ShowButton" Grid.Column="1" Content="Ukázat ve složce" Margin="16,0,0,0" />
-            </Grid>
+            <local:JobPanel x:Name="Job" />
           </StackPanel>
         </Border>
         <Border Classes="card"><local:PlayerView x:Name="Player" /></Border>
